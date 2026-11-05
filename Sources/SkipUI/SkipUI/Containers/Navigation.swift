@@ -578,12 +578,9 @@ public struct NavigationStack : View, Renderable {
                     return ComposeResult.ok
                 } in: {
                     var bottomBarModifier = Modifier.zIndex(Float(1.1))
-                    // While the keyboard is up, shrink the bar's slot by the keyboard height and push the
-                    // bar down by whatever no longer fits: the bar rests at exactly its idle position
-                    // (window bottom) for the whole animation, where the IME covers it entirely (hidden
-                    // and untouchable with margin to spare), and the content extends over the vacated
-                    // slot instead of leaving a blank gap above the keyboard. The inset read happens
-                    // during layout, so no recomposition runs on any keyboard animation frame
+                    // Layout-phase slot shrink + downward offset: the bar rests at exactly its idle position
+                    // (window bottom) for the whole animation, fully covered by the IME, and the content
+                    // extends over the vacated slot with no recomposition per IME frame
                     let bottomBarKeyboardInsets = windowKeyboardInsets()
                     bottomBarModifier = bottomBarModifier.layout { measurable, constraints in
                         let placeable = measurable.measure(constraints)
@@ -641,18 +638,7 @@ public struct NavigationStack : View, Renderable {
                 let topPadding = effectiveTopBarBottomPx <= Float(0.0) && arguments.ignoresSafeAreaEdges.contains(.top) ? windowSafeDrawingInsets().asPaddingValues().calculateTopPadding() : 0.dp
                 var bottomPadding = 0.dp
                 if bottomBarTopPx.value <= Float(0.0) && arguments.ignoresSafeAreaEdges.contains(.bottom) {
-                    // The clamped padding stays constant through most of the IME animation; deriving it keeps
-                    // per-frame inset updates from recomposing this entire content scope during keyboard
-                    // transitions. The insets are read as raw pixel values inside the derived calculation:
-                    // `asPaddingValues` is @Composable and cannot be called there, and reading the inset state
-                    // inside the calculation is what lets Compose skip recomposition when the padding is unchanged
-                    let bottomInsetDensity = LocalDensity.current
-                    let bottomInsetSafeDrawingInsets = windowSafeDrawingInsets()
-                    let bottomInsetKeyboardInsets = windowKeyboardInsets()
-                    let bottomInsetPx = remember(bottomInsetDensity) { derivedStateOf {
-                        max(0, bottomInsetSafeDrawingInsets.getBottom(bottomInsetDensity) - bottomInsetKeyboardInsets.getBottom(bottomInsetDensity))
-                    } }.value
-                    bottomPadding = with(bottomInsetDensity) { Float(bottomInsetPx).toDp() }
+                    bottomPadding = imeUncoveredBottomInset()
                 }
                 let contentModifier = Modifier.fillMaxWidth().weight(Float(1.0)).padding(top: topPadding, bottom: bottomPadding)
 
@@ -766,18 +752,7 @@ public struct NavigationStack : View, Renderable {
                 if bottomBarHeightPx.value > Float(0.0) {
                     bottomPadding = with(density) { bottomBarHeightPx.value.toDp() }
                 } else if arguments.ignoresSafeAreaEdges.contains(.bottom) {
-                    // The clamped padding stays constant through most of the IME animation; deriving it keeps
-                    // per-frame inset updates from recomposing this entire content scope during keyboard
-                    // transitions. The insets are read as raw pixel values inside the derived calculation:
-                    // `asPaddingValues` is @Composable and cannot be called there, and reading the inset state
-                    // inside the calculation is what lets Compose skip recomposition when the padding is unchanged
-                    let bottomInsetDensity = LocalDensity.current
-                    let bottomInsetSafeDrawingInsets = windowSafeDrawingInsets()
-                    let bottomInsetKeyboardInsets = windowKeyboardInsets()
-                    let bottomInsetPx = remember(bottomInsetDensity) { derivedStateOf {
-                        max(0, bottomInsetSafeDrawingInsets.getBottom(bottomInsetDensity) - bottomInsetKeyboardInsets.getBottom(bottomInsetDensity))
-                    } }.value
-                    bottomPadding = with(bottomInsetDensity) { Float(bottomInsetPx).toDp() }
+                    bottomPadding = imeUncoveredBottomInset()
                 } else {
                     bottomPadding = 0.dp
                 }

@@ -278,13 +278,12 @@ public final class List : View, Renderable {
         let rearmingItems = remember { mutableStateOf(false) }
         // A sheet's keyboard can temporarily resize the covered list. Adopt its updates
         // immediately instead of animating from positions in that temporary viewport.
-        // The IME inset read observes every keyboard animation frame, so derive the
-        // boolean: it only changes when the keyboard finishes appearing or disappearing,
-        // keeping the animation frames from recomposing this list content scope
+        // The ime inset read observes every keyboard animation frame; deriving the boolean
+        // keeps those frames from recomposing this scope when the value is unchanged
         let listDensity = LocalDensity.current
         let listImeInsets = WindowInsets.ime
         let isWindowFocused = LocalWindowInfo.current.isWindowFocused
-        let isCoveredByKeyboard = remember(listImeInsets, isWindowFocused, listDensity) { derivedStateOf {
+        let isCoveredByKeyboard = remember(isWindowFocused, listDensity) { derivedStateOf {
             !isWindowFocused && listImeInsets.getBottom(listDensity) > 0
         } }.value
         let isSearching = searchableState?.isSearching.value == true

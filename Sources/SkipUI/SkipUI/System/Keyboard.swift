@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.ViewCompat
@@ -20,6 +22,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 
 /// Use to dismiss the keyboard on scroll.
 ///
@@ -60,6 +63,21 @@ struct KeyboardDismissingNestedScrollConnection: NestedScrollConnection {
             isKeyboardVisible: isKeyboardVisible
         )
     }
+}
+
+/// The window-bottom inset not covered by the keyboard, e.g. the nav-bar strip beside a keyboard.
+///
+/// Derived from raw pixel reads so IME animation frames, which change the keyboard inset many
+/// times per transition, do not recompose the reading scope when the value is unchanged — as it
+/// is through nearly the whole keyboard show/hide animation.
+@Composable func imeUncoveredBottomInset() -> Dp {
+    let density = LocalDensity.current
+    let safeDrawingInsets = windowSafeDrawingInsets()
+    let keyboardInsets = windowKeyboardInsets()
+    let uncoveredPx = remember(density) { derivedStateOf {
+        max(0, safeDrawingInsets.getBottom(density) - keyboardInsets.getBottom(density))
+    } }.value
+    return with(density) { Float(uncoveredPx).toDp() }
 }
 
 /// Returns safe drawing insets without inheriting another window's keyboard animation.

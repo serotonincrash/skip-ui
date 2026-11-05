@@ -320,13 +320,9 @@ public struct TabView : View, Renderable {
                             }
                             var tabBarModifier = (layoutType == NavigationSuiteType.NavigationBar ? Modifier.fillMaxWidth() : Modifier.fillMaxHeight().wrapContentWidth())
                             if layoutType == NavigationSuiteType.NavigationBar {
-                                // While the keyboard is up, shrink the bar's slot by the keyboard height and
-                                // push the bar down by whatever no longer fits: the bar rests at exactly its
-                                // idle position (window bottom) for the whole animation, where the IME covers
-                                // it entirely (hidden and untouchable with margin to spare), and the tab
-                                // content extends over the vacated slot instead of leaving a blank gap above
-                                // the keyboard. The inset read happens during layout, so no recomposition
-                                // runs on any keyboard animation frame
+                                // Layout-phase slot shrink + downward offset: the bar rests at exactly its idle
+                                // position (window bottom) for the whole animation, fully covered by the IME, and
+                                // the content extends over the vacated slot with no recomposition per IME frame
                                 let tabBarKeyboardInsets = windowKeyboardInsets()
                                 tabBarModifier = tabBarModifier.layout { measurable, constraints in
                                     let placeable = measurable.measure(constraints)
@@ -514,9 +510,8 @@ public struct TabView : View, Renderable {
                                 let tabKey = key as! SkipTabViewRouteKey
                                 return NavEntry(tabKey, content: { key in
                                     let tabIndex = (key as! SkipTabViewRouteKey).index
-                                    // The paddings and the content safe area observe state that changes on IME
-                                    // animation frames; deriving the raw pixel reads keeps the animation frames
-                                    // from recomposing this scope when the derived values are unchanged
+                                    // These reads change on IME animation frames; deriving them keeps the
+                                    // animation frames from recomposing this scope when values are unchanged
                                     let entryDensity = LocalDensity.current
                                     let entrySafeDrawingInsets = windowSafeDrawingInsets()
                                     let entryKeyboardInsets = windowKeyboardInsets()
@@ -535,21 +530,15 @@ public struct TabView : View, Renderable {
                                     let hasTabBar = remember { derivedStateOf { bottomBarTopPx.value > Float(0.0) } }.value
                                     var bottomPadding = 0.dp
                                     if !hasTabBar && ignoresSafeAreaEdges.contains(.bottom) {
-                                        let entryBottomInsetPx = remember(entryDensity) { derivedStateOf {
-                                            max(0, entrySafeDrawingInsets.getBottom(entryDensity) - entryKeyboardInsets.getBottom(entryDensity))
-                                        } }.value
-                                        bottomPadding = with(entryDensity) { Float(entryBottomInsetPx).toDp() }
+                                        bottomPadding = imeUncoveredBottomInset()
                                     }
                                     let contentModifier = Modifier.fillMaxSize().padding(top: topPadding, bottom: bottomPadding)
                                     let tabViewSafeArea = tabViewSafeAreaState.value
                                     var contentSafeArea: SafeArea?
                                     if let tabViewSafeArea {
-                                        // The bar's measured window position wobbles on every IME animation frame
-                                        // while the keyboard partially covers it (the whole scaffold shifts up with
-                                        // the root ime padding while the bar slides to stay pinned). Derive the safe
-                                        // area from the bar's constant height instead, and once the keyboard covers
-                                        // the bar entirely, drop the bar from the safe area (matching iOS, where the
-                                        // tab bar no longer contributes to the safe area while the keyboard is up)
+                                        // The bar's measured position wobbles every IME frame once the keyboard
+                                        // partially covers it, so derive from its constant height instead; once
+                                        // the keyboard covers the bar, drop it from the safe area like iOS
                                         contentSafeArea = remember(tabViewSafeArea, entryDensity) { derivedStateOf {
                                             let barTop = bottomBarTopPx.value
                                             guard barTop > Float(0.0) else {

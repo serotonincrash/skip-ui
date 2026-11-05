@@ -48,10 +48,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
             if systemBarEdges.contains(.trailing) {
                 rootModifier = rootModifier.windowInsetsPadding(windowSafeDrawingInsets().only(WindowInsetsSides.End))
             }
-            // Capture the presentation bounds before the keyboard padding below: that padding shrinks the
-            // content bounds on every IME animation frame, and presentation bounds that track the keyboard
-            // change the safe area on every frame, recomposing every safe area reader for the whole
-            // duration of the keyboard animation
+            // Capture bounds before the ime padding: bounds that track the keyboard change the
+            // safe area (and every safeArea reader) on every IME animation frame
             rootModifier = rootModifier.onGloballyPositionedInWindow { bounds in
                 presentationBounds.value = bounds
             }
@@ -67,9 +65,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
                 // Cannot get accurate WindowInsets until we're in the content box. We only check top and bottom
                 // because we've padded the content to within horizontal safe insets already, mirroring standard
                 // Android app behavior like e.g. Settings
-                // The presentation bounds and these inset reads are stable across IME animation frames
-                // except for the keyboard edge itself, which is excluded from the safe area below; deriving
-                // the safe bounds keeps any remaining inset churn from recomposing this root scope
+                // Derived so residual inset churn cannot recompose this root scope. The keyboard is
+                // excluded: matching iOS, the safe area does not track the keyboard (it is avoided
+                // physically by the ime padding on the root modifier)
                 let safeAreaDensity = LocalDensity.current
                 let safeAreaSafeDrawingInsets = windowSafeDrawingInsets()
                 let safeAreaSystemBarsInsets = WindowInsets.systemBars
