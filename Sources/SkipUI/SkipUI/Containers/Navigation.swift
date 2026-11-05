@@ -577,6 +577,13 @@ public struct NavigationStack : View, Renderable {
                     return ComposeResult.ok
                 } in: {
                     var bottomBarModifier = Modifier.zIndex(Float(1.1))
+                    // While the keyboard is up, pin the bar to the window bottom with a layout-phase offset:
+                    // the keyboard covers it entirely (hidden and untouchable), the bar itself does not move
+                    // during the IME animation, and the offset is applied during layout, so no recomposition
+                    // runs on any keyboard animation frame
+                    let bottomBarKeyboardInsets = windowKeyboardInsets()
+                    bottomBarModifier = bottomBarModifier.offset { IntOffset(0, bottomBarKeyboardInsets.getBottom(density)) }
+                    bottomBarModifier = bottomBarModifier
                         .onGloballyPositionedInWindow { bounds in
                             bottomBarTopPx.value = bounds.top
                             bottomBarHeightPx.value = bounds.bottom - bounds.top
@@ -586,15 +593,7 @@ public struct NavigationStack : View, Renderable {
                             bottomBarModifier = bottomBarModifier.background(bottomBarBackgroundBrush)
                         }
                     }
-                    // Pull the bottom bar below the keyboard. The min() tracks the IME only while it is
-                    // shorter than the bar; deriving the raw pixel read skips recomposition once the value
-                    // is clamped to the bar height for the remainder of the keyboard animation
-                    let bottomBarKeyboardInsets = windowKeyboardInsets()
-                    let bottomBarKeyboardBottomPx = remember(density, bottomBarKeyboardInsets) { derivedStateOf {
-                        bottomBarKeyboardInsets.getBottom(density)
-                    } }.value
-                    let bottomPadding = with(density) { min(bottomBarHeightPx.value, Float(bottomBarKeyboardBottomPx)).toDp() }
-                    PaddingLayout(padding: EdgeInsets(top: 0.0, leading: 0.0, bottom: Double(-bottomPadding.value), trailing: 0.0), context: context.content()) { context in
+                    PaddingLayout(padding: EdgeInsets(top: 0.0, leading: 0.0, bottom: 0.0, trailing: 0.0), context: context.content()) { context in
                         let containerColor = showScrolledBackground ? bottomBarBackgroundColor : unscrolledBottomBarBackgroundColor
                         let usesBottomSystemBarInset = EnvironmentValues.shared._isEdgeToEdge == true && arguments.safeArea?.absoluteSystemBarEdges.contains(.bottom) == true
                         let windowInsets = usesBottomSystemBarInset ? BottomAppBarDefaults.windowInsets : WindowInsets(bottom: 0.dp)

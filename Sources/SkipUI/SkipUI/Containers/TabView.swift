@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
@@ -318,6 +319,16 @@ public struct TabView : View, Renderable {
                                 return
                             }
                             var tabBarModifier = (layoutType == NavigationSuiteType.NavigationBar ? Modifier.fillMaxWidth() : Modifier.fillMaxHeight().wrapContentWidth())
+                            if layoutType == NavigationSuiteType.NavigationBar {
+                                // While the keyboard is up, pin the bar to the window bottom with a layout-phase
+                                // offset: the bar itself does not move during the IME animation (its measured
+                                // position, and every safe area derived from it, stays constant) and the keyboard
+                                // covers it entirely, leaving it hidden and untouchable like on iOS. The offset is
+                                // applied during layout, so no recomposition runs on any keyboard animation frame
+                                let tabBarKeyboardInsets = windowKeyboardInsets()
+                                tabBarModifier = tabBarModifier.offset { IntOffset(0, tabBarKeyboardInsets.getBottom(density)) }
+                            }
+                            tabBarModifier = tabBarModifier
                                 .onGloballyPositionedInWindow { bounds in
                                     let lt = layoutTypeState.value
                                     if lt == NavigationSuiteType.NavigationBar {
@@ -388,20 +399,7 @@ public struct TabView : View, Renderable {
                                 }
 
                                 let currentRoute = String(describing: selectedTabIndex.value) // Note: forces recompose of this context on tab navigation
-                                let bottomPadding: Dp
-                                if layoutType == NavigationSuiteType.NavigationBar {
-                                    // The min() tracks the IME only while it is shorter than the bar; deriving the
-                                    // raw pixel read skips recomposition once the value is clamped to the bar
-                                    // height for the remainder of the keyboard animation
-                                    let tabBarKeyboardInsets = windowKeyboardInsets()
-                                    let tabBarKeyboardBottomPx = remember(density, tabBarKeyboardInsets) { derivedStateOf {
-                                        tabBarKeyboardInsets.getBottom(density)
-                                    } }.value
-                                    bottomPadding = with(density) { min(bottomBarHeightPx.value, Float(tabBarKeyboardBottomPx)).toDp() }
-                                } else {
-                                    bottomPadding = 0.dp
-                                }
-                                PaddingLayout(padding: EdgeInsets(top: 0.0, leading: 0.0, bottom: Double(-bottomPadding.value), trailing: 0.0), context: context.content()) { context in
+                                PaddingLayout(padding: EdgeInsets(top: 0.0, leading: 0.0, bottom: 0.0, trailing: 0.0), context: context.content()) { context in
                                     let tabsState = rememberUpdatedState(tabs)
                                     let containerColor = showScrolledBackground ? tabBarBackgroundColor : unscrolledTabBarBackgroundColor
                                     let onItemClick: (Int) -> Void = { tabIndex in
