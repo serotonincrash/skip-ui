@@ -75,6 +75,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -577,12 +578,22 @@ public struct NavigationStack : View, Renderable {
                     return ComposeResult.ok
                 } in: {
                     var bottomBarModifier = Modifier.zIndex(Float(1.1))
-                    // While the keyboard is up, pin the bar to the window bottom with a layout-phase offset:
-                    // the keyboard covers it entirely (hidden and untouchable), the bar itself does not move
-                    // during the IME animation, and the offset is applied during layout, so no recomposition
-                    // runs on any keyboard animation frame
+                    // While the keyboard is up, shrink the bar's slot by the keyboard height and push the
+                    // bar down by whatever no longer fits: the bar rests at exactly its idle position
+                    // (window bottom) for the whole animation, where the IME covers it entirely (hidden
+                    // and untouchable with margin to spare), and the content extends over the vacated
+                    // slot instead of leaving a blank gap above the keyboard. The inset read happens
+                    // during layout, so no recomposition runs on any keyboard animation frame
                     let bottomBarKeyboardInsets = windowKeyboardInsets()
-                    bottomBarModifier = bottomBarModifier.offset { IntOffset(0, bottomBarKeyboardInsets.getBottom(density)) }
+                    bottomBarModifier = bottomBarModifier.layout { measurable, constraints in
+                        let placeable = measurable.measure(constraints)
+                        let imeBottom = bottomBarKeyboardInsets.getBottom(density)
+                        let targetSlotHeight = max(0, placeable.height - imeBottom)
+                        let slotHeight = min(max(targetSlotHeight, constraints.minHeight), constraints.maxHeight)
+                        return layout(width: placeable.width, height: slotHeight) {
+                            placeable.place(x: 0, y: max(0, imeBottom - placeable.height))
+                        }
+                    }
                     bottomBarModifier = bottomBarModifier
                         .onGloballyPositionedInWindow { bounds in
                             bottomBarTopPx.value = bounds.top

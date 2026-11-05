@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
@@ -71,6 +70,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
@@ -320,13 +320,23 @@ public struct TabView : View, Renderable {
                             }
                             var tabBarModifier = (layoutType == NavigationSuiteType.NavigationBar ? Modifier.fillMaxWidth() : Modifier.fillMaxHeight().wrapContentWidth())
                             if layoutType == NavigationSuiteType.NavigationBar {
-                                // While the keyboard is up, pin the bar to the window bottom with a layout-phase
-                                // offset: the bar itself does not move during the IME animation (its measured
-                                // position, and every safe area derived from it, stays constant) and the keyboard
-                                // covers it entirely, leaving it hidden and untouchable like on iOS. The offset is
-                                // applied during layout, so no recomposition runs on any keyboard animation frame
+                                // While the keyboard is up, shrink the bar's slot by the keyboard height and
+                                // push the bar down by whatever no longer fits: the bar rests at exactly its
+                                // idle position (window bottom) for the whole animation, where the IME covers
+                                // it entirely (hidden and untouchable with margin to spare), and the tab
+                                // content extends over the vacated slot instead of leaving a blank gap above
+                                // the keyboard. The inset read happens during layout, so no recomposition
+                                // runs on any keyboard animation frame
                                 let tabBarKeyboardInsets = windowKeyboardInsets()
-                                tabBarModifier = tabBarModifier.offset { IntOffset(0, tabBarKeyboardInsets.getBottom(density)) }
+                                tabBarModifier = tabBarModifier.layout { measurable, constraints in
+                                    let placeable = measurable.measure(constraints)
+                                    let imeBottom = tabBarKeyboardInsets.getBottom(density)
+                                    let targetSlotHeight = max(0, placeable.height - imeBottom)
+                                    let slotHeight = min(max(targetSlotHeight, constraints.minHeight), constraints.maxHeight)
+                                    return layout(width: placeable.width, height: slotHeight) {
+                                        placeable.place(x: 0, y: max(0, imeBottom - placeable.height))
+                                    }
+                                }
                             }
                             tabBarModifier = tabBarModifier
                                 .onGloballyPositionedInWindow { bounds in
