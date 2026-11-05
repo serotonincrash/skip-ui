@@ -54,6 +54,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -389,7 +390,14 @@ public struct TabView : View, Renderable {
                                 let currentRoute = String(describing: selectedTabIndex.value) // Note: forces recompose of this context on tab navigation
                                 let bottomPadding: Dp
                                 if layoutType == NavigationSuiteType.NavigationBar {
-                                    bottomPadding = with(density) { min(bottomBarHeightPx.value, Float(windowKeyboardInsets().getBottom(density))).toDp() }
+                                    // The min() tracks the IME only while it is shorter than the bar; deriving the
+                                    // raw pixel read skips recomposition once the value is clamped to the bar
+                                    // height for the remainder of the keyboard animation
+                                    let tabBarKeyboardInsets = windowKeyboardInsets()
+                                    let tabBarKeyboardBottomPx = remember(density, tabBarKeyboardInsets) { derivedStateOf {
+                                        tabBarKeyboardInsets.getBottom(density)
+                                    } }.value
+                                    bottomPadding = with(density) { min(bottomBarHeightPx.value, Float(tabBarKeyboardBottomPx)).toDp() }
                                 } else {
                                     bottomPadding = 0.dp
                                 }
@@ -498,15 +506,60 @@ public struct TabView : View, Renderable {
                                 let tabKey = key as! SkipTabViewRouteKey
                                 return NavEntry(tabKey, content: { key in
                                     let tabIndex = (key as! SkipTabViewRouteKey).index
-                                    // Inset manually where our container ignored the safe area, but we aren't showing a bar
-                                    let topPadding = ignoresSafeAreaEdges.contains(.top) ? windowSafeDrawingInsets().asPaddingValues().calculateTopPadding() : 0.dp
+                                    // The paddings and the content safe area observe state that changes on IME
+                                    // animation frames; deriving the raw pixel reads keeps the animation frames
+                                    // from recomposing this scope when the derived values are unchanged
+                                    let entryDensity = LocalDensity.current
+                                    let entrySafeDrawingInsets = windowSafeDrawingInsets()
+                                    let entryKeyboardInsets = windowKeyboardInsets()
+                                    let topPadding: Dp
+                                    if ignoresSafeAreaEdges.contains(.top) {
+                                        let topPaddingPx = remember(entryDensity) { derivedStateOf {
+                                            entrySafeDrawingInsets.getTop(entryDensity)
+                                        } }.value
+                                        topPadding = with(entryDensity) { Float(topPaddingPx).toDp() }
+                                    } else {
+                                        topPadding = 0.dp
+                                    }
+                                    // The bar's measured window position rides the keyboard animation once the
+                                    // keyboard covers it (the whole scaffold shifts up with the root ime padding),
+                                    // so deriving the bar-presence check keeps these IME frames from recomposing
+                                    let hasTabBar = remember { derivedStateOf { bottomBarTopPx.value > Float(0.0) } }.value
                                     var bottomPadding = 0.dp
-                                    if bottomBarTopPx.value <= Float(0.0) && ignoresSafeAreaEdges.contains(.bottom) {
-                                        bottomPadding = max(0.dp, windowSafeDrawingInsets().asPaddingValues().calculateBottomPadding() - windowKeyboardInsets().asPaddingValues().calculateBottomPadding())
+                                    if !hasTabBar && ignoresSafeAreaEdges.contains(.bottom) {
+                                        let entryBottomInsetPx = remember(entryDensity) { derivedStateOf {
+                                            max(0, entrySafeDrawingInsets.getBottom(entryDensity) - entryKeyboardInsets.getBottom(entryDensity))
+                                        } }.value
+                                        bottomPadding = with(entryDensity) { Float(entryBottomInsetPx).toDp() }
                                     }
                                     let contentModifier = Modifier.fillMaxSize().padding(top: topPadding, bottom: bottomPadding)
                                     let tabViewSafeArea = tabViewSafeAreaState.value
-                                    var contentSafeArea = tabViewSafeArea?.insetting(Edge.bottom, to: bottomBarTopPx.value)
+                                    var contentSafeArea: SafeArea?
+                                    if let tabViewSafeArea {
+                                        // The bar's measured window position wobbles on every IME animation frame
+                                        // while the keyboard partially covers it (the whole scaffold shifts up with
+                                        // the root ime padding while the bar slides to stay pinned). Derive the safe
+                                        // area from the bar's constant height instead, and once the keyboard covers
+                                        // the bar entirely, drop the bar from the safe area (matching iOS, where the
+                                        // tab bar no longer contributes to the safe area while the keyboard is up)
+                                        contentSafeArea = remember(tabViewSafeArea, entryDensity) { derivedStateOf {
+                                            let barTop = bottomBarTopPx.value
+                                            guard barTop > Float(0.0) else {
+                                                return tabViewSafeArea
+                                            }
+                                            if entryKeyboardInsets.getBottom(entryDensity) >= bottomBarHeightPx.value {
+                                                return tabViewSafeArea
+                                            }
+                                            // Construct the inset safe area directly: `SafeArea.insetting` is
+                                            // @Composable and cannot be called inside the derived calculation
+                                            var systemBarEdges = tabViewSafeArea.absoluteSystemBarEdges
+                                            systemBarEdges.remove(Edge.Set.bottom)
+                                            let safeBounds = tabViewSafeArea.safeBoundsPx
+                                            return SafeArea(presentation: tabViewSafeArea.presentationBoundsPx, safe: Rect(left: safeBounds.left, top: safeBounds.top, right: safeBounds.right, bottom: tabViewSafeArea.presentationBoundsPx.bottom - bottomBarHeightPx.value), absoluteSystemBars: systemBarEdges)
+                                        } }.value
+                                    } else {
+                                        contentSafeArea = nil
+                                    }
                                     if tabNavLeadingEndPx.value > Float(0.0) {
                                         contentSafeArea = contentSafeArea?.insetting(Edge.leading, to: tabNavLeadingEndPx.value)
                                     }

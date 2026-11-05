@@ -9,11 +9,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
@@ -35,7 +38,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
         let materialColorScheme = preferredColorScheme.value.reduced.colorScheme?.asMaterialTheme() ?? defaultColorScheme?.asMaterialTheme() ?? MaterialTheme.colorScheme
         MaterialTheme(colorScheme: materialColorScheme) {
             let presentationBounds = remember { mutableStateOf(Rect.Zero) }
-            let density = LocalDensity.current
             let layoutDirection = LocalLayoutDirection.current
             var rootModifier = Modifier
                 .background(backgroundColor != nil ? androidx.compose.ui.graphics.Color.Transparent : androidx.compose.ui.graphics.Color.Black)
@@ -46,14 +48,18 @@ import androidx.compose.ui.platform.LocalLayoutDirection
             if systemBarEdges.contains(.trailing) {
                 rootModifier = rootModifier.windowInsetsPadding(windowSafeDrawingInsets().only(WindowInsetsSides.End))
             }
+            // Capture the presentation bounds before the keyboard padding below: that padding shrinks the
+            // content bounds on every IME animation frame, and presentation bounds that track the keyboard
+            // change the safe area on every frame, recomposing every safe area reader for the whole
+            // duration of the keyboard animation
+            rootModifier = rootModifier.onGloballyPositionedInWindow { bounds in
+                presentationBounds.value = bounds
+            }
             if systemBarEdges.contains(.bottom) {
                 rootModifier = rootModifier.windowInsetsPadding(windowKeyboardInsets())
             }
             // Resolve adaptive colors under this presentation's preferred color scheme.
             rootModifier = rootModifier.background((backgroundColor ?? Color.background).colorImpl())
-                .onGloballyPositionedInWindow {
-                    presentationBounds.value = $0
-                }
             Box(modifier: rootModifier) {
                 guard presentationBounds.value != Rect.Zero else {
                     return
@@ -61,14 +67,27 @@ import androidx.compose.ui.platform.LocalLayoutDirection
                 // Cannot get accurate WindowInsets until we're in the content box. We only check top and bottom
                 // because we've padded the content to within horizontal safe insets already, mirroring standard
                 // Android app behavior like e.g. Settings
-                var (safeLeft, safeTop, safeRight, safeBottom) = presentationBounds.value
-                if systemBarEdges.contains(.top) {
-                    safeTop += windowSafeDrawingInsets().getTop(density)
-                }
-                if systemBarEdges.contains(.bottom) {
-                    safeBottom -= max(0, windowSafeDrawingInsets().getBottom(density) - windowKeyboardInsets().getBottom(density))
-                }
-                let safeBounds = Rect(left: safeLeft, top: safeTop, right: safeRight, bottom: safeBottom)
+                // The presentation bounds and these inset reads are stable across IME animation frames
+                // except for the keyboard edge itself, which is excluded from the safe area below; deriving
+                // the safe bounds keeps any remaining inset churn from recomposing this root scope
+                let safeAreaDensity = LocalDensity.current
+                let safeAreaSafeDrawingInsets = windowSafeDrawingInsets()
+                let safeAreaSystemBarsInsets = WindowInsets.systemBars
+                let safeAreaDisplayCutoutInsets = WindowInsets.displayCutout
+                let safeBounds = remember(safeAreaDensity) { derivedStateOf {
+                    let bounds = presentationBounds.value
+                    var safeTop = bounds.top
+                    var safeBottom = bounds.bottom
+                    if systemBarEdges.contains(.top) {
+                        safeTop += safeAreaSafeDrawingInsets.getTop(safeAreaDensity)
+                    }
+                    if systemBarEdges.contains(.bottom) {
+                        // Exclude the keyboard: it is avoided physically by the ime padding on the root
+                        // modifier, and matching iOS the safe area itself does not track the keyboard
+                        safeBottom -= max(safeAreaSystemBarsInsets.getBottom(safeAreaDensity), safeAreaDisplayCutoutInsets.getBottom(safeAreaDensity))
+                    }
+                    return Rect(left: bounds.left, top: safeTop, right: bounds.right, bottom: safeBottom)
+                } }.value
                 let safeArea = SafeArea(presentation: presentationBounds.value, safe: safeBounds, absoluteSystemBars: systemBarEdges)
                 EnvironmentValues.shared.setValues {
                     // Detect whether the app is edge to edge mode based on whether we're padding horizontally (landscape)

@@ -586,8 +586,14 @@ public struct NavigationStack : View, Renderable {
                             bottomBarModifier = bottomBarModifier.background(bottomBarBackgroundBrush)
                         }
                     }
-                    // Pull the bottom bar below the keyboard
-                    let bottomPadding = with(density) { min(bottomBarHeightPx.value, Float(windowKeyboardInsets().getBottom(density))).toDp() }
+                    // Pull the bottom bar below the keyboard. The min() tracks the IME only while it is
+                    // shorter than the bar; deriving the raw pixel read skips recomposition once the value
+                    // is clamped to the bar height for the remainder of the keyboard animation
+                    let bottomBarKeyboardInsets = windowKeyboardInsets()
+                    let bottomBarKeyboardBottomPx = remember(density, bottomBarKeyboardInsets) { derivedStateOf {
+                        bottomBarKeyboardInsets.getBottom(density)
+                    } }.value
+                    let bottomPadding = with(density) { min(bottomBarHeightPx.value, Float(bottomBarKeyboardBottomPx)).toDp() }
                     PaddingLayout(padding: EdgeInsets(top: 0.0, leading: 0.0, bottom: Double(-bottomPadding.value), trailing: 0.0), context: context.content()) { context in
                         let containerColor = showScrolledBackground ? bottomBarBackgroundColor : unscrolledBottomBarBackgroundColor
                         let usesBottomSystemBarInset = EnvironmentValues.shared._isEdgeToEdge == true && arguments.safeArea?.absoluteSystemBarEdges.contains(.bottom) == true
@@ -626,10 +632,17 @@ public struct NavigationStack : View, Renderable {
                 var bottomPadding = 0.dp
                 if bottomBarTopPx.value <= Float(0.0) && arguments.ignoresSafeAreaEdges.contains(.bottom) {
                     // The clamped padding stays constant through most of the IME animation; deriving it keeps
-                    // per-frame inset updates from recomposing this entire content scope during keyboard transitions
-                    let safeDrawingInsets = windowSafeDrawingInsets()
-                    let keyboardInsets = windowKeyboardInsets()
-                    bottomPadding = remember(safeDrawingInsets, keyboardInsets) { derivedStateOf { max(0.dp, safeDrawingInsets.asPaddingValues().calculateBottomPadding() - keyboardInsets.asPaddingValues().calculateBottomPadding()) } }.value
+                    // per-frame inset updates from recomposing this entire content scope during keyboard
+                    // transitions. The insets are read as raw pixel values inside the derived calculation:
+                    // `asPaddingValues` is @Composable and cannot be called there, and reading the inset state
+                    // inside the calculation is what lets Compose skip recomposition when the padding is unchanged
+                    let bottomInsetDensity = LocalDensity.current
+                    let bottomInsetSafeDrawingInsets = windowSafeDrawingInsets()
+                    let bottomInsetKeyboardInsets = windowKeyboardInsets()
+                    let bottomInsetPx = remember(bottomInsetDensity) { derivedStateOf {
+                        max(0, bottomInsetSafeDrawingInsets.getBottom(bottomInsetDensity) - bottomInsetKeyboardInsets.getBottom(bottomInsetDensity))
+                    } }.value
+                    bottomPadding = with(bottomInsetDensity) { Float(bottomInsetPx).toDp() }
                 }
                 let contentModifier = Modifier.fillMaxWidth().weight(Float(1.0)).padding(top: topPadding, bottom: bottomPadding)
 
@@ -744,10 +757,17 @@ public struct NavigationStack : View, Renderable {
                     bottomPadding = with(density) { bottomBarHeightPx.value.toDp() }
                 } else if arguments.ignoresSafeAreaEdges.contains(.bottom) {
                     // The clamped padding stays constant through most of the IME animation; deriving it keeps
-                    // per-frame inset updates from recomposing this entire content scope during keyboard transitions
-                    let safeDrawingInsets = windowSafeDrawingInsets()
-                    let keyboardInsets = windowKeyboardInsets()
-                    bottomPadding = remember(safeDrawingInsets, keyboardInsets) { derivedStateOf { max(0.dp, safeDrawingInsets.asPaddingValues().calculateBottomPadding() - keyboardInsets.asPaddingValues().calculateBottomPadding()) } }.value
+                    // per-frame inset updates from recomposing this entire content scope during keyboard
+                    // transitions. The insets are read as raw pixel values inside the derived calculation:
+                    // `asPaddingValues` is @Composable and cannot be called there, and reading the inset state
+                    // inside the calculation is what lets Compose skip recomposition when the padding is unchanged
+                    let bottomInsetDensity = LocalDensity.current
+                    let bottomInsetSafeDrawingInsets = windowSafeDrawingInsets()
+                    let bottomInsetKeyboardInsets = windowKeyboardInsets()
+                    let bottomInsetPx = remember(bottomInsetDensity) { derivedStateOf {
+                        max(0, bottomInsetSafeDrawingInsets.getBottom(bottomInsetDensity) - bottomInsetKeyboardInsets.getBottom(bottomInsetDensity))
+                    } }.value
+                    bottomPadding = with(bottomInsetDensity) { Float(bottomInsetPx).toDp() }
                 } else {
                     bottomPadding = 0.dp
                 }

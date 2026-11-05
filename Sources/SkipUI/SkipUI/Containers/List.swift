@@ -58,6 +58,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -277,7 +278,15 @@ public final class List : View, Renderable {
         let rearmingItems = remember { mutableStateOf(false) }
         // A sheet's keyboard can temporarily resize the covered list. Adopt its updates
         // immediately instead of animating from positions in that temporary viewport.
-        let isCoveredByKeyboard = !LocalWindowInfo.current.isWindowFocused && WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        // The IME inset read observes every keyboard animation frame, so derive the
+        // boolean: it only changes when the keyboard finishes appearing or disappearing,
+        // keeping the animation frames from recomposing this list content scope
+        let listDensity = LocalDensity.current
+        let listImeInsets = WindowInsets.ime
+        let isWindowFocused = LocalWindowInfo.current.isWindowFocused
+        let isCoveredByKeyboard = remember(listImeInsets, isWindowFocused, listDensity) { derivedStateOf {
+            !isWindowFocused && listImeInsets.getBottom(listDensity) > 0
+        } }.value
         let isSearching = searchableState?.isSearching.value == true
         let isUnanimatedUpdate = Animation.current(isAnimating: false) == nil || isCoveredByKeyboard || isSearching
         if isSearching || isCoveredByKeyboard {
