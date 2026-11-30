@@ -417,7 +417,14 @@ public struct NavigationStack : View, Renderable {
                                 if heightPx > Float(0.0) {
                                     // Toolbar item content can measure taller in some locales. Keep the content inset
                                     // tied to the standard app bar height so navigation transitions stay stable.
-                                    topBarBottomPx.value = min(heightPx, estimatedTopBarBottomInPresentationPx)
+                                    // A large title bar changes height on every scroll frame while it collapses, and
+                                    // this value feeds the content's safe area, which recomposes everything that reads
+                                    // it. Hold the expanded value until the bar comes to rest fully collapsed or
+                                    // expanded, so the content sees one safe area change per collapse rather than one
+                                    // per frame
+                                    let collapsedFraction = scrollBehavior.state.collapsedFraction
+                                    let isCollapsing = collapsedFraction > Float(0.0) && collapsedFraction < Float(1.0)
+                                    topBarBottomPx.value = isCollapsing ? estimatedTopBarBottomInPresentationPx : min(heightPx, estimatedTopBarBottomInPresentationPx)
                                     measuredTopBarIsInline.value = isInlineTitleDisplayMode
                                 }
                                 measuredTopBarSafeAreaTopPx.value = safeAreaTopPx
