@@ -934,6 +934,15 @@ extension EnvironmentValues {
         set { setBuiltinValue(key: "_scrollContentBackground", value: newValue, defaultValue: { nil }) }
     }
 
+    /// Whether this content is on screen as far as its containers know.
+    ///
+    /// A `TabView` keeps visited tabs composed but hidden, like iOS keeps their views alive, and sets this to false
+    /// for them; `onAppear`, `onDisappear` and `task` follow it so they fire on tab switches as they do on iOS.
+    var _isTabContentVisible: Bool {
+        get { builtinValue(key: "_isTabContentVisible", defaultValue: { true }) as! Bool }
+        set { setBuiltinValue(key: "_isTabContentVisible", value: newValue, defaultValue: { true }) }
+    }
+
     var _scrollDisabled: Bool {
         get { builtinValue(key: "_scrollDisabled", defaultValue: { false }) as! Bool }
         set { setBuiltinValue(key: "_scrollDisabled", value: newValue, defaultValue: { false }) }

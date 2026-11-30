@@ -881,8 +881,14 @@ extension View {
         #if SKIP
         // TODO: would it be better to use the (new) onFirstVisible and onVisibilityChanged APIs here?
         return ModifiedContent(content: self, modifier: SideEffectModifier { _ in
+            // Appear each time the content becomes visible, not only when first composed: hidden tabs stay composed
+            let isVisible = EnvironmentValues.shared._isTabContentVisible
             let hasAppeared = remember { mutableStateOf(false) }
-            if !hasAppeared.value {
+            if !isVisible {
+                if hasAppeared.value {
+                    hasAppeared.value = false
+                }
+            } else if !hasAppeared.value {
                 hasAppeared.value = true
                 SideEffect { action?() }
             }
@@ -980,10 +986,22 @@ extension View {
     public func onDisappear(perform action: (() -> Void)? = nil) -> any View {
         #if SKIP
         return ModifiedContent(content: self, modifier: SideEffectModifier { _ in
+            // Disappear when the content is hidden (hidden tabs stay composed) or leaves composition while visible
+            let isVisible = EnvironmentValues.shared._isTabContentVisible
             let disposeAction = rememberUpdatedState(action)
+            let isVisibleState = rememberUpdatedState(isVisible)
+            let wasVisible = remember { mutableStateOf(isVisible) }
+            SideEffect {
+                if wasVisible.value && !isVisible {
+                    disposeAction.value?()
+                }
+                wasVisible.value = isVisible
+            }
             DisposableEffect(true) {
                 onDispose {
-                    disposeAction.value?()
+                    if isVisibleState.value {
+                        disposeAction.value?()
+                    }
                 }
             }
             return ComposeResult.ok
@@ -1494,13 +1512,18 @@ extension View {
     public func task(id value: Any, priority: TaskPriority = .userInitiated, _ action: @escaping () async -> Void) -> any View {
         #if SKIP
         return ModifiedContent(content: self, modifier: SideEffectModifier { _ in
+            // Run only while visible, restarting when hidden content (e.g. a retained tab) is shown again
+            let isVisible = EnvironmentValues.shared._isTabContentVisible
             let handler = rememberUpdatedState(action)
-            DisposableEffect(value) {
-                let task = Task(priority: priority) {
-                    handler.value()
+            DisposableEffect(value, isVisible) {
+                var task: Task<Void, Never>? = nil
+                if isVisible {
+                    task = Task(priority: priority) {
+                        handler.value()
+                    }
                 }
                 onDispose {
-                    task.cancel()
+                    task?.cancel()
                 }
             }
             return ComposeResult.ok
@@ -1514,21 +1537,26 @@ extension View {
     public func task(id value: Any, bridgedAction: @escaping (CompletionHandler) -> Void) -> any View {
         #if SKIP
         return ModifiedContent(content: self, modifier: SideEffectModifier { _ in
+            // Run only while visible, restarting when hidden content (e.g. a retained tab) is shown again
+            let isVisible = EnvironmentValues.shared._isTabContentVisible
             let actionState = rememberUpdatedState(bridgedAction)
-            DisposableEffect(value) {
-                let task = Task {
-                    kotlinx.coroutines.suspendCancellableCoroutine { continuation in
-                        let completionHandler = CompletionHandler({
-                            do { continuation.resume(Unit, nil) } catch {}
-                        })
-                        continuation.invokeOnCancellation { _ in
-                            completionHandler.onCancel?()
+            DisposableEffect(value, isVisible) {
+                var task: Task<Void, Never>? = nil
+                if isVisible {
+                    task = Task {
+                        kotlinx.coroutines.suspendCancellableCoroutine { continuation in
+                            let completionHandler = CompletionHandler({
+                                do { continuation.resume(Unit, nil) } catch {}
+                            })
+                            continuation.invokeOnCancellation { _ in
+                                completionHandler.onCancel?()
+                            }
+                            actionState.value(completionHandler)
                         }
-                        actionState.value(completionHandler)
                     }
                 }
                 onDispose {
-                    task.cancel()
+                    task?.cancel()
                 }
             }
             return ComposeResult.ok

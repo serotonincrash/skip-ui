@@ -5,6 +5,8 @@ import Foundation
 #if SKIP
 import SkipModel
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -62,6 +64,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -74,7 +77,9 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -604,6 +609,11 @@ public struct TabView : View, Renderable {
                                 }
                                 tabIndex += 1
                             }
+                            if EnvironmentValues.shared._tabViewTransitions == nil {
+                                RenderRetainedTabs(entrySlots: decoratedEntrySlots, selectedTabIndex: selectedTabIndex.value)
+                                return
+                            }
+                            // Custom transitions animate through NavDisplay, which disposes tabs that are switched away from
                             let activeEntries = decoratedEntrySlots[selectedTabIndex.value]!
                             let defaults = NavDisplayTransitionOptions.tabViewDefaults
                             let transitions = EnvironmentValues.shared._tabViewTransitions?(defaults) ?? defaults
@@ -627,6 +637,81 @@ public struct TabView : View, Renderable {
                             )
                         }
                     )
+                }
+            }
+        }
+    }
+
+    /// Frames a newly visited tab stays transparent while its flexible layout settles.
+    private static let newTabSettleFrames = 4
+
+    /// Renders every visited tab, keeping hidden tabs composed and crossfading to the selected one.
+    ///
+    /// Like iOS, switching tabs keeps each tab's content alive instead of disposing it and rebuilding it on return,
+    /// which for a large tab was a ~300ms hitch on every switch. Hidden tabs are marked not visible in the
+    /// environment, so `onAppear`, `onDisappear` and `task` still fire on tab switches, and once faded out they are
+    /// not placed, so they neither draw nor receive input. The crossfade matches NavDisplay's default tab transition.
+    @Composable private func RenderRetainedTabs(entrySlots: kotlin.Array<kotlin.collections.List<NavEntry<NavKey>>?>, selectedTabIndex: Int) {
+        let visitedTabs = remember { mutableListOf<Int>() }
+        // The tab shown when the TabView first appears starts opaque; tabs visited later fade in
+        let isFirstTab = visitedTabs.isEmpty()
+        if !visitedTabs.contains(selectedTabIndex) {
+            visitedTabs.add(selectedTabIndex)
+        }
+        let isParentVisible = EnvironmentValues.shared._isTabContentVisible
+        let revealStates = remember { mutableMapOf<Int, TabRevealState>() }
+        let currentSelectedTabIndex = rememberUpdatedState(selectedTabIndex)
+        Box(modifier: Modifier.fillMaxSize()) {
+            for tabIndex in visitedTabs {
+                key(tabIndex) {
+                    let isSelected = tabIndex == selectedTabIndex
+                    let fade = remember { Animatable(isFirstTab ? Float(1.0) : Float(0.0)) }
+                    let hasRevealed = remember {
+                        let state = TabRevealState(isRevealed: isFirstTab)
+                        revealStates[tabIndex] = state
+                        return state
+                    }
+                    LaunchedEffect(isSelected) {
+                        if isSelected && !hasRevealed.isRevealed {
+                            // A newly built tab lays out flexible content over its first few frames, as containers learn
+                            // their children's flexibility through side effects. Keep it transparent until that settles
+                            // rather than fading in a visibly wrong layout
+                            for _ in 0..<Self.newTabSettleFrames {
+                                withFrameNanos { _ in }
+                            }
+                            hasRevealed.isRevealed = true
+                        } else if !isSelected {
+                            // Keep showing this tab until the newly selected one is ready, so the switch never fades
+                            // to an empty screen
+                            while revealStates[currentSelectedTabIndex.value]?.isRevealed == false {
+                                withFrameNanos { _ in }
+                            }
+                        }
+                        fade.animateTo(isSelected ? Float(1.0) : Float(0.0), animationSpec: tween(durationMillis: 700))
+                    }
+                    var modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(isSelected ? Float(1.0) : Float(0.0))
+                        .graphicsLayer { alpha = fade.value }
+                        .layout { measurable, constraints in
+                            let placeable = measurable.measure(constraints)
+                            return layout(width: placeable.width, height: placeable.height) {
+                                if isSelected || fade.value > Float(0.0) {
+                                    placeable.place(x: 0, y: 0)
+                                }
+                            }
+                        }
+                    if !isSelected {
+                        modifier = modifier.clearAndSetSemantics {}
+                    }
+                    Box(modifier: modifier) {
+                        EnvironmentValues.shared.setValues {
+                            $0.set_isTabContentVisible(isParentVisible && isSelected)
+                            return ComposeResult.ok
+                        } in: {
+                            entrySlots[tabIndex]?.lastOrNull()?.Content()
+                        }
+                    }
                 }
             }
         }
@@ -717,6 +802,15 @@ public struct TabView : View, Renderable {
 }
 
 #if SKIP
+/// Whether a retained tab has finished its first reveal.
+final class TabRevealState {
+    var isRevealed: Bool
+
+    init(isRevealed: Bool) {
+        self.isRevealed = isRevealed
+    }
+}
+
 // SKIP INSERT: @Serializable
 public struct SkipTabViewRouteKey : NavKey {
     public let index: Int
