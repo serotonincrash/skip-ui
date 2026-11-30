@@ -569,8 +569,8 @@ public struct Image : View, Renderable, Equatable {
         case "square.and.arrow.up": return "Icons.Outlined.Share" //􀈂
         case "cart": return "Icons.Outlined.ShoppingCart" //􀍩
         case "ellipsis.bubble": return "Icons.Outlined.Sms" //􀕺
-        // #148 Icons.Outlined.Star is not actually outlined!
-        // case "star": return "Icons.Outlined.Star" //􀋃
+        // #148 Icons.Outlined.Star is not actually outlined; Material's outline star is StarBorder
+        case "star": return "Icons.Outlined.StarBorder" //􀋃
         case "hand.thumbsup": return "Icons.Outlined.ThumbUp" //􀉿
         case "exclamationmark.triangle": return "Icons.Outlined.Warning" //􀇿
 
@@ -665,6 +665,7 @@ public struct Image : View, Renderable, Equatable {
         case "Icons.Outlined.ShoppingCart": return Icons.Outlined.ShoppingCart
         case "Icons.Outlined.Sms": return Icons.Outlined.Sms
         case "Icons.Outlined.Star": return Icons.Outlined.Star
+        case "Icons.Outlined.StarBorder": return Icons.Outlined.StarBorder
         case "Icons.Outlined.ThumbUp": return Icons.Outlined.ThumbUp
         case "Icons.Outlined.Warning": return Icons.Outlined.Warning
 
