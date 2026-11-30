@@ -80,6 +80,19 @@ struct KeyboardDismissingNestedScrollConnection: NestedScrollConnection {
     return with(density) { Float(uncoveredPx).toDp() }
 }
 
+/// The window-top safe inset.
+///
+/// Derived because each `WindowInsets` type is one snapshot state: reading even the top of the
+/// keyboard-inclusive safe drawing insets subscribes to every IME animation frame.
+@Composable func windowSafeTopInset() -> Dp {
+    let density = LocalDensity.current
+    let safeDrawingInsets = windowSafeDrawingInsets()
+    let topPx = remember(density) { derivedStateOf {
+        safeDrawingInsets.getTop(density)
+    } }.value
+    return with(density) { Float(topPx).toDp() }
+}
+
 /// Returns safe drawing insets without inheriting another window's keyboard animation.
 ///
 /// - Returns: The union of system bars, display cutouts and this window's keyboard insets.

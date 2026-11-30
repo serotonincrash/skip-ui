@@ -24,6 +24,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -72,7 +74,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
                 let safeAreaSafeDrawingInsets = windowSafeDrawingInsets()
                 let safeAreaSystemBarsInsets = WindowInsets.systemBars
                 let safeAreaDisplayCutoutInsets = WindowInsets.displayCutout
-                let safeBounds = remember(safeAreaDensity) { derivedStateOf {
+                let safeBounds = remember(safeAreaDensity, systemBarEdges.rawValue) { derivedStateOf {
                     let bounds = presentationBounds.value
                     var safeTop = bounds.top
                     var safeBottom = bounds.bottom
@@ -104,7 +106,21 @@ import androidx.compose.ui.platform.LocalLayoutDirection
                     $0.set_scrollAxes(Axis.Set(rawValue: 0))
                     return ComposeResult.ok
                 } in: {
-                    Box(modifier: Modifier.fillMaxSize().padding(safeArea), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    // The root's ime padding already lifts content above the keyboard, and the keyboard
+                    // overlaps the bottom system bar, so only pad by the part of the bottom safe inset the
+                    // keyboard leaves uncovered. Padding the full inset leaves a nav-bar-high strip above the
+                    // keyboard. Read in the layout phase so IME frames do not recompose
+                    let contentKeyboardInsets = windowKeyboardInsets()
+                    let safeBottomInsetPx = Int(presentationBounds.value.bottom - safeBounds.bottom)
+                    let topAndSidesSafeArea = SafeArea(presentation: presentationBounds.value, safe: Rect(left: safeBounds.left, top: safeBounds.top, right: safeBounds.right, bottom: presentationBounds.value.bottom), absoluteSystemBars: systemBarEdges)
+                    let contentModifier = Modifier.fillMaxSize().padding(topAndSidesSafeArea).layout { measurable, constraints in
+                        let bottomPx = max(0, safeBottomInsetPx - contentKeyboardInsets.getBottom(safeAreaDensity))
+                        let placeable = measurable.measure(constraints.offset(vertical: -bottomPx))
+                        return layout(width: placeable.width, height: placeable.height + bottomPx) {
+                            placeable.place(x: 0, y: 0)
+                        }
+                    }
+                    Box(modifier: contentModifier, contentAlignment = androidx.compose.ui.Alignment.Center) {
                         content(context)
                     }
                 }
