@@ -65,7 +65,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -645,9 +644,6 @@ public struct TabView : View, Renderable {
         }
     }
 
-    /// Frames a newly visited tab stays transparent while its flexible layout settles.
-    private static let newTabSettleFrames = 4
-
     /// Renders every visited tab, keeping hidden tabs composed and crossfading to the selected one.
     ///
     /// Like iOS, switching tabs keeps each tab's content alive instead of disposing it and rebuilding it on return,
@@ -662,34 +658,12 @@ public struct TabView : View, Renderable {
             visitedTabs.add(selectedTabIndex)
         }
         let isParentVisible = EnvironmentValues.shared._isTabContentVisible
-        let revealStates = remember { mutableMapOf<Int, TabRevealState>() }
-        let currentSelectedTabIndex = rememberUpdatedState(selectedTabIndex)
         Box(modifier: Modifier.fillMaxSize()) {
             for tabIndex in visitedTabs {
                 key(tabIndex) {
                     let isSelected = tabIndex == selectedTabIndex
                     let fade = remember { Animatable(isFirstTab ? Float(1.0) : Float(0.0)) }
-                    let hasRevealed = remember {
-                        let state = TabRevealState(isRevealed: isFirstTab)
-                        revealStates[tabIndex] = state
-                        return state
-                    }
                     LaunchedEffect(isSelected) {
-                        if isSelected && !hasRevealed.isRevealed {
-                            // A newly built tab lays out flexible content over its first few frames, as containers learn
-                            // their children's flexibility through side effects. Keep it transparent until that settles
-                            // rather than fading in a visibly wrong layout
-                            for _ in 0..<Self.newTabSettleFrames {
-                                withFrameNanos { _ in }
-                            }
-                            hasRevealed.isRevealed = true
-                        } else if !isSelected {
-                            // Keep showing this tab until the newly selected one is ready, so the switch never fades
-                            // to an empty screen
-                            while revealStates[currentSelectedTabIndex.value]?.isRevealed == false {
-                                withFrameNanos { _ in }
-                            }
-                        }
                         fade.animateTo(isSelected ? Float(1.0) : Float(0.0), animationSpec: tween(durationMillis: 700))
                     }
                     var modifier = Modifier
@@ -805,15 +779,6 @@ public struct TabView : View, Renderable {
 }
 
 #if SKIP
-/// Whether a retained tab has finished its first reveal.
-final class TabRevealState {
-    var isRevealed: Bool
-
-    init(isRevealed: Bool) {
-        self.isRevealed = isRevealed
-    }
-}
-
 // SKIP INSERT: @Serializable
 public struct SkipTabViewRouteKey : NavKey {
     public let index: Int
