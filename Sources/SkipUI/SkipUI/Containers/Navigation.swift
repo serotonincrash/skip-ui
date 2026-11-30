@@ -89,6 +89,7 @@ import androidx.compose.ui.zIndex
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
@@ -215,6 +216,21 @@ public struct NavigationStack : View, Renderable {
                             }
                         }
                     }
+                    if EnvironmentValues.shared._navigationStackTransitions == nil {
+                        // Keep covered entries alive like iOS rather than disposing and rebuilding them on pop
+                        let entries = rememberDecoratedNavEntries(backStack: navBackStack, entryDecorators: decoratorList, entryProvider: entryProvider)
+                        let isVisible = EnvironmentValues.shared._isContentVisible
+                        RetainedNavigationStack(entries: entries, modifier: modifier, isBackEnabled: isVisible, onBack: { navigator.value.navigateBack() }) { entry, isTop in
+                            EnvironmentValues.shared.setValues {
+                                $0.set_isContentVisible(isVisible && isTop)
+                                return ComposeResult.ok
+                            } in: {
+                                entry.Content()
+                            }
+                        }
+                        return
+                    }
+                    // Custom transitions animate through NavDisplay, which disposes covered entries
                     let defaults = NavDisplayTransitionOptions.navigationStackDefaults
                     let transitions = EnvironmentValues.shared._navigationStackTransitions?(defaults) ?? defaults
                     NavDisplay(

@@ -657,7 +657,7 @@ public struct TabView : View, Renderable {
         if !visitedTabs.contains(selectedTabIndex) {
             visitedTabs.add(selectedTabIndex)
         }
-        let isParentVisible = EnvironmentValues.shared._isTabContentVisible
+        let isParentVisible = EnvironmentValues.shared._isContentVisible
         Box(modifier: Modifier.fillMaxSize()) {
             for tabIndex in visitedTabs {
                 key(tabIndex) {
@@ -683,7 +683,7 @@ public struct TabView : View, Renderable {
                     }
                     Box(modifier: modifier) {
                         EnvironmentValues.shared.setValues {
-                            $0.set_isTabContentVisible(isParentVisible && isSelected)
+                            $0.set_isContentVisible(isParentVisible && isSelected)
                             return ComposeResult.ok
                         } in: {
                             entrySlots[tabIndex]?.lastOrNull()?.Content()

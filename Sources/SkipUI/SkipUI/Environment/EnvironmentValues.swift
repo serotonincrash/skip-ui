@@ -961,11 +961,12 @@ extension EnvironmentValues {
 
     /// Whether this content is on screen as far as its containers know.
     ///
-    /// A `TabView` keeps visited tabs composed but hidden, like iOS keeps their views alive, and sets this to false
-    /// for them; `onAppear`, `onDisappear` and `task` follow it so they fire on tab switches as they do on iOS.
-    var _isTabContentVisible: Bool {
-        get { builtinValue(key: "_isTabContentVisible", defaultValue: { true }) as! Bool }
-        set { setBuiltinValue(key: "_isTabContentVisible", value: newValue, defaultValue: { true }) }
+    /// A `TabView` keeps visited tabs, and a `NavigationStack` the screens beneath its top, composed but hidden, like
+    /// iOS keeps their views alive, and sets this to false for them; `onAppear`, `onDisappear` and `task` follow it so
+    /// they fire on tab switches, pushes and pops as they do on iOS.
+    var _isContentVisible: Bool {
+        get { builtinValue(key: "_isContentVisible", defaultValue: { true }) as! Bool }
+        set { setBuiltinValue(key: "_isContentVisible", value: newValue, defaultValue: { true }) }
     }
 
     var _scrollDisabled: Bool {

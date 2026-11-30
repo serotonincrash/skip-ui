@@ -884,7 +884,7 @@ extension View {
         // TODO: would it be better to use the (new) onFirstVisible and onVisibilityChanged APIs here?
         return ModifiedContent(content: self, modifier: SideEffectModifier { _ in
             // Appear each time the content becomes visible, not only when first composed: hidden tabs stay composed
-            let isVisible = EnvironmentValues.shared._isTabContentVisible
+            let isVisible = EnvironmentValues.shared._isContentVisible
             let hasAppeared = remember { mutableStateOf(false) }
             if !isVisible {
                 if hasAppeared.value {
@@ -989,7 +989,7 @@ extension View {
         #if SKIP
         return ModifiedContent(content: self, modifier: SideEffectModifier { _ in
             // Disappear when the content is hidden (hidden tabs stay composed) or leaves composition while visible
-            let isVisible = EnvironmentValues.shared._isTabContentVisible
+            let isVisible = EnvironmentValues.shared._isContentVisible
             let disposeAction = rememberUpdatedState(action)
             let isVisibleState = rememberUpdatedState(isVisible)
             let wasVisible = remember { mutableStateOf(isVisible) }
@@ -1515,7 +1515,7 @@ extension View {
         #if SKIP
         return ModifiedContent(content: self, modifier: SideEffectModifier { _ in
             // Run only while visible, restarting when hidden content (e.g. a retained tab) is shown again
-            let isVisible = EnvironmentValues.shared._isTabContentVisible
+            let isVisible = EnvironmentValues.shared._isContentVisible
             let handler = rememberUpdatedState(action)
             DisposableEffect(value, isVisible) {
                 var task: Task<Void, Never>? = nil
@@ -1540,7 +1540,7 @@ extension View {
         #if SKIP
         return ModifiedContent(content: self, modifier: SideEffectModifier { _ in
             // Run only while visible, restarting when hidden content (e.g. a retained tab) is shown again
-            let isVisible = EnvironmentValues.shared._isTabContentVisible
+            let isVisible = EnvironmentValues.shared._isContentVisible
             let actionState = rememberUpdatedState(bridgedAction)
             DisposableEffect(value, isVisible) {
                 var task: Task<Void, Never>? = nil

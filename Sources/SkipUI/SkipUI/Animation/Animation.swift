@@ -632,7 +632,7 @@ public enum AnimationCompletionCriteria : Hashable {
     // SKIP NOWARN
     let resetValue = rememberSaveable(stateSaver: context.stateSaver as Saver<T?, Any>) { mutableStateOf<T?>(nil) }
     let animatable = remember { Animatable(resetValue.value ?? value, converter) }
-    let isVisible = EnvironmentValues.shared._isTabContentVisible
+    let isVisible = EnvironmentValues.shared._isContentVisible
     let isPausedInfinite = remember { InfiniteAnimationPause() }
     let isAnimating = animatable.isRunning || animatable.value != animatable.targetValue || isPausedInfinite.value
     if isAnimating || animatable.value != value {
@@ -691,7 +691,7 @@ final class InfiniteAnimationPause {
     // SKIP NOWARN
     let resetValue = rememberSaveable(stateSaver: context.stateSaver as Saver<T?, Any>) { mutableStateOf<T?>(nil) }
     let animatable = remember { Animatable(resetValue.value ?? value, converter) }
-    let isVisible = EnvironmentValues.shared._isTabContentVisible
+    let isVisible = EnvironmentValues.shared._isContentVisible
     let isPausedInfinite = remember { InfiniteAnimationPause() }
     let isAnimating = animatable.isRunning || animatable.value != animatable.targetValue || isPausedInfinite.value
     let isNewTarget = animatable.targetValue != value
