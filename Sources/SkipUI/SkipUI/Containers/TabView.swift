@@ -71,6 +71,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
@@ -319,11 +320,11 @@ public struct TabView : View, Renderable {
                                 return
                             }
                             var tabBarModifier = (layoutType == NavigationSuiteType.NavigationBar ? Modifier.fillMaxWidth() : Modifier.fillMaxHeight().wrapContentWidth())
+                            let tabBarKeyboardInsets = windowKeyboardInsets()
                             if layoutType == NavigationSuiteType.NavigationBar {
                                 // Layout-phase slot shrink + downward offset: the bar rests at exactly its idle
                                 // position (window bottom) for the whole animation, fully covered by the IME, and
                                 // the content extends over the vacated slot with no recomposition per IME frame
-                                let tabBarKeyboardInsets = windowKeyboardInsets()
                                 tabBarModifier = tabBarModifier.layout { measurable, constraints in
                                     let placeable = measurable.measure(constraints)
                                     let imeBottom = tabBarKeyboardInsets.getBottom(density)
@@ -335,11 +336,22 @@ public struct TabView : View, Renderable {
                                 }
                             }
                             tabBarModifier = tabBarModifier
-                                .onGloballyPositionedInWindow { bounds in
+                                .onGloballyPositioned { coordinates in
+                                    let bounds = coordinates.boundsInWindow()
+                                    guard bounds != Rect.Zero else {
+                                        return
+                                    }
                                     let lt = layoutTypeState.value
                                     if lt == NavigationSuiteType.NavigationBar {
                                         bottomBarTopPx.value = bounds.top
-                                        bottomBarHeightPx.value = bounds.bottom - bounds.top
+                                        // Record the bar's resting height only while no keyboard is up. During an
+                                        // IME animation the bar's window bounds are clipped as it is pushed below
+                                        // the content, and its own bottom inset padding shrinks as the keyboard
+                                        // consumes the system bar inset; a height tracking either changes the tab
+                                        // content's safe area, and recomposes all of it, on every IME frame
+                                        if tabBarKeyboardInsets.getBottom(density) == 0 {
+                                            bottomBarHeightPx.value = Float(coordinates.size.height)
+                                        }
                                         tabNavLeadingEndPx.value = Float(0.0)
                                     } else if lt == NavigationSuiteType.NavigationRail {
                                         bottomBarTopPx.value = Float(0.0)
