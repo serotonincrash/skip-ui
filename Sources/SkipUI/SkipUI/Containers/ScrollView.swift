@@ -196,7 +196,11 @@ public struct ScrollViewReader : View, Renderable {
     @Composable override func Render(context: ComposeContext) {
         let scrollToID = rememberSaveable(stateSaver: context.stateSaver as! Saver<Preference<ScrollToIDAction>, Any>) { mutableStateOf(Preference<ScrollToIDAction>(key: ScrollToIDPreferenceKey.self)) }
         let scrollToIDCollector = PreferenceCollector<ScrollToIDAction>(key: ScrollToIDPreferenceKey.self, state: scrollToID)
-        let scrollProxy = ScrollViewProxy(scrollToID: scrollToID.value.reduced.action)
+        // Resolve the action when scrollTo is called, not now: on the first
+        // composition the scrollable content has not contributed its action
+        // yet, so capturing it here gives a proxy that silently does nothing,
+        // and a proxy captured by a .task/.onAppear closure is never replaced.
+        let scrollProxy = ScrollViewProxy(scrollToID: { id in scrollToID.value.reduced.action(id) })
         PreferenceValues.shared.collectPreferences([scrollToIDCollector]) {
             content(scrollProxy).Compose(context)
         }
