@@ -710,6 +710,31 @@ extension EnvironmentValues {
         set { setBuiltinValue(key: "_flexibleHeightModifier", value: newValue, defaultValue: { nil }) }
     }
 
+    /// Like `_flexibleWidth`, for a container whose max derives from its content: `maxProvider` resolves at measure
+    /// time, after the content has composed, so the first frame lays out with the content's real flexibility.
+    var _flexibleWidthLazy: (@Composable (Float?, Float?, () -> Float?) -> Modifier)? {
+        get { builtinValue(key: "_flexibleWidthLazy", defaultValue: { nil }) as! (@Composable (Float?, Float?, () -> Float?) -> Modifier)? }
+        set { setBuiltinValue(key: "_flexibleWidthLazy", value: newValue, defaultValue: { nil }) }
+    }
+
+    /// Height counterpart of `_flexibleWidthLazy`.
+    var _flexibleHeightLazy: (@Composable (Float?, Float?, () -> Float?) -> Modifier)? {
+        get { builtinValue(key: "_flexibleHeightLazy", defaultValue: { nil }) as! (@Composable (Float?, Float?, () -> Float?) -> Modifier)? }
+        set { setBuiltinValue(key: "_flexibleHeightLazy", value: newValue, defaultValue: { nil }) }
+    }
+
+    /// Stack-specific modifier for a child whose flexible max resolves at measure time.
+    var _flexibleWidthModifierLazy: ((Float?, Float?, () -> Float?) -> Modifier)? {
+        get { builtinValue(key: "_flexibleWidthModifierLazy", defaultValue: { nil }) as! ((Float?, Float?, () -> Float?) -> Modifier)? }
+        set { setBuiltinValue(key: "_flexibleWidthModifierLazy", value: newValue, defaultValue: { nil }) }
+    }
+
+    /// Height counterpart of `_flexibleWidthModifierLazy`.
+    var _flexibleHeightModifierLazy: ((Float?, Float?, () -> Float?) -> Modifier)? {
+        get { builtinValue(key: "_flexibleHeightModifierLazy", defaultValue: { nil }) as! ((Float?, Float?, () -> Float?) -> Modifier)? }
+        set { setBuiltinValue(key: "_flexibleHeightModifierLazy", value: newValue, defaultValue: { nil }) }
+    }
+
     var _flexibleWidthModifier: ((Float?, Float?, Float?) -> Modifier)? {
         get { builtinValue(key: "_flexibleWidthModifier", defaultValue: { nil }) as! ((Float?, Float?, Float?) -> Modifier)? }
         set { setBuiltinValue(key: "_flexibleWidthModifier", value: newValue, defaultValue: { nil }) }

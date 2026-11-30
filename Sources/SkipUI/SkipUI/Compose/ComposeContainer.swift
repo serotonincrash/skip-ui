@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -31,6 +32,83 @@ private func composeFlexibleMergedMax(_ current: Float?, _ proposed: Float?) -> 
         return proposed
     }
     return current
+}
+
+/// The flexibility a container takes on from one child's flexible max.
+private func composeFlexibleContentContribution(_ childMax: Float?) -> Float? {
+    guard let childMax else {
+        return nil
+    }
+    if childMax.isFlexibleExpanding {
+        return childMax == Float.flexibleFill ? Float.flexibleFill : Float.flexibleUnknownWithSpace
+    }
+    return Float.flexibleUnknownNonExpanding
+}
+
+/// Flexibility reported by a container's children during the current composition.
+///
+/// Children report through the environment as they compose, which is after the container built its own modifier.
+/// The container's snapshot state only learns of them in a side effect, a frame later, so a freshly composed
+/// hierarchy used to lay out with stale flexibility for one frame per nesting level. This plain holder is filled
+/// during composition and read at measure time, so the first frame already reflects the content.
+///
+/// Child containers register providers rather than values. A provider stays registered exactly while its child is
+/// composed (it is removed when the child leaves composition), so a lazy container whose rows come and go while it
+/// does not itself recompose holds only its current rows' providers.
+final class FlexibleContentHolder {
+    /// Providers registered across all holders, for tests that guard against unbounded growth.
+    static var registeredProviderCount = 0
+
+    var width: Float? = nil
+    var height: Float? = nil
+    let widthProviders: kotlin.collections.MutableSet<() -> Float?> = mutableSetOf()
+    let heightProviders: kotlin.collections.MutableSet<() -> Float?> = mutableSetOf()
+
+    /// Clears directly reported values before children re-report them; providers are managed by their children.
+    func reset() {
+        width = nil
+        height = nil
+    }
+
+    func registerWidth(_ provider: () -> Float?) {
+        if widthProviders.add(provider) {
+            Self.registeredProviderCount += 1
+        }
+    }
+
+    func unregisterWidth(_ provider: () -> Float?) {
+        if widthProviders.remove(provider) {
+            Self.registeredProviderCount -= 1
+        }
+    }
+
+    func registerHeight(_ provider: () -> Float?) {
+        if heightProviders.add(provider) {
+            Self.registeredProviderCount += 1
+        }
+    }
+
+    func unregisterHeight(_ provider: () -> Float?) {
+        if heightProviders.remove(provider) {
+            Self.registeredProviderCount -= 1
+        }
+    }
+
+    func widthMax(merging state: Float?) -> Float? {
+        var result = composeFlexibleMergedMax(state, width)
+        for provider in widthProviders {
+            result = composeFlexibleMergedMax(result, composeFlexibleContentContribution(provider()))
+        }
+        return result
+    }
+
+    func heightMax(merging state: Float?) -> Float? {
+        var result = composeFlexibleMergedMax(state, height)
+        for provider in heightProviders {
+            result = composeFlexibleMergedMax(result, composeFlexibleContentContribution(provider()))
+        }
+        return result
+    }
 }
 
 /// Composable to handle sizing and layout in a SwiftUI-like way for containers that compose child content.
@@ -56,6 +134,50 @@ private func composeFlexibleMergedMax(_ current: Float?, _ proposed: Float?) -> 
     // Use remembered flexible values to recompose on change
     let contentFlexibleWidthMax = remember { mutableStateOf(flexibleWidthMax ?? initialContentFlexibleWidthMax) }
     let contentFlexibleHeightMax = remember { mutableStateOf(flexibleHeightMax) }
+    // Children re-report as they compose below
+    let contentFlexible = remember { FlexibleContentHolder() }
+    contentFlexible.reset()
+    // Our own content-derived maxes, resolved at measure time. Remembered so the modifiers built from them compare
+    // equal across compositions and do not defeat skipping of everything that takes our modifier
+    let widthMaxProvider: () -> Float? = remember { { contentFlexible.widthMax(merging: contentFlexibleWidthMax.value) } }
+    let heightMaxProvider: () -> Float? = remember { { contentFlexible.heightMax(merging: contentFlexibleHeightMax.value) } }
+    // Child containers whose own max derives from their content report a provider instead of a value. Remembered
+    // so the environment value keeps its identity: every child container reads it, and a new closure per
+    // composition would recompose them all whenever this container recomposes
+    let lazyFlexibleWidth: @Composable (Float?, Float?, () -> Float?) -> Modifier = remember {
+        { ideal, min, maxProvider in
+            contentFlexible.registerWidth(maxProvider)
+            DisposableEffect(maxProvider) {
+                onDispose {
+                    contentFlexible.unregisterWidth(maxProvider)
+                }
+            }
+            SideEffect {
+                contentFlexibleWidthMax.value = composeFlexibleMergedMax(contentFlexibleWidthMax.value, composeFlexibleContentContribution(maxProvider()))
+            }
+            if let lazyModifier = EnvironmentValues.shared._flexibleWidthModifierLazy {
+                return lazyModifier(ideal, min, maxProvider)
+            }
+            return flexibleFillWidthLazy(maxProvider).applyNonExpandingFlexibleWidth(ideal: ideal, min: min, max: nil)
+        }
+    }
+    let lazyFlexibleHeight: @Composable (Float?, Float?, () -> Float?) -> Modifier = remember {
+        { ideal, min, maxProvider in
+            contentFlexible.registerHeight(maxProvider)
+            DisposableEffect(maxProvider) {
+                onDispose {
+                    contentFlexible.unregisterHeight(maxProvider)
+                }
+            }
+            SideEffect {
+                contentFlexibleHeightMax.value = composeFlexibleMergedMax(contentFlexibleHeightMax.value, composeFlexibleContentContribution(maxProvider()))
+            }
+            if let lazyModifier = EnvironmentValues.shared._flexibleHeightModifierLazy {
+                return lazyModifier(ideal, min, maxProvider)
+            }
+            return flexibleFillHeightLazy(maxProvider).applyNonExpandingFlexibleHeight(ideal: ideal, min: min, max: nil)
+        }
+    }
 
     // Create the correct modifier for the current values and content
     var modifier = modifier
@@ -71,6 +193,9 @@ private func composeFlexibleMergedMax(_ current: Float?, _ proposed: Float?) -> 
             let minValue = flexibleWidthMin?.isFlexibleNonExpandingMin == true ? flexibleWidthMin : nil
             let maxValue = flexibleWidthMax?.isFlexibleNonExpandingMax == true ? flexibleWidthMax : nil
             modifier = modifier.flexibleWidth(min: minValue, max: maxValue).width(IntrinsicSize.Max)
+        } else if flexibleWidthMax == nil, let lazyFlexibleWidth = EnvironmentValues.shared._flexibleWidthLazy {
+            // Our max derives from content that has not composed yet: resolve it when our parent measures us
+            modifier = modifier.then(lazyFlexibleWidth(flexibleWidthIdeal, flexibleWidthMin, widthMaxProvider))
         } else {
             let max: Float? = flexibleWidthMax ?? contentFlexibleWidthMax.value
             if flexibleWidthIdeal != nil || flexibleWidthMin != nil || max != nil {
@@ -88,6 +213,9 @@ private func composeFlexibleMergedMax(_ current: Float?, _ proposed: Float?) -> 
             let minValue = flexibleHeightMin?.isFlexibleNonExpandingMin == true ? flexibleHeightMin : nil
             let maxValue = flexibleHeightMax?.isFlexibleNonExpandingMax == true ? flexibleHeightMax : nil
             modifier = modifier.flexibleHeight(min: minValue, max: maxValue).height(IntrinsicSize.Max)
+        } else if flexibleHeightMax == nil, let lazyFlexibleHeight = EnvironmentValues.shared._flexibleHeightLazy {
+            // Our max derives from content that has not composed yet: resolve it when our parent measures us
+            modifier = modifier.then(lazyFlexibleHeight(flexibleHeightIdeal, flexibleHeightMin, heightMaxProvider))
         } else {
             let max: Float? = flexibleHeightMax ?? contentFlexibleHeightMax.value
             if flexibleHeightIdeal != nil || flexibleHeightMin != nil || max != nil {
@@ -119,11 +247,14 @@ private func composeFlexibleMergedMax(_ current: Float?, _ proposed: Float?) -> 
         // the correct layout before rendering in the content block below, so that its own children can distribute available space
         $0.set_flexibleWidthModifier(nil)
         $0.set_flexibleHeightModifier(nil)
+        $0.set_flexibleWidthModifierLazy(nil)
+        $0.set_flexibleHeightModifierLazy(nil)
         $0.set_horizontalStackVerticalAlignmentKey(nil)
 
         // Set the 'flexibleWidth' and 'flexibleHeight' blocks to trigger a side effect to update our container's expansion state, which
         // can cause it to recompose and recalculate its own modifier. We must use `SideEffect` or the recomposition never happens
         $0.set_flexibleWidth { ideal, min, max in
+            contentFlexible.width = composeFlexibleMergedMax(contentFlexible.width, composeFlexibleContentContribution(max))
             var defaultModifier: Modifier = Modifier
             if max?.isFlexibleExpanding == true {
                 if max == Float.flexibleFill {
@@ -152,6 +283,7 @@ private func composeFlexibleMergedMax(_ current: Float?, _ proposed: Float?) -> 
                 ?? defaultModifier.applyNonExpandingFlexibleWidth(ideal: ideal, min: min, max: max)
         }
         $0.set_flexibleHeight { ideal, min, max in
+            contentFlexible.height = composeFlexibleMergedMax(contentFlexible.height, composeFlexibleContentContribution(max))
             var defaultModifier: Modifier = Modifier
             if max?.isFlexibleExpanding == true {
                 if max == Float.flexibleFill {
@@ -179,6 +311,9 @@ private func composeFlexibleMergedMax(_ current: Float?, _ proposed: Float?) -> 
             return EnvironmentValues.shared._flexibleHeightModifier?(ideal, min, max)
                 ?? defaultModifier.applyNonExpandingFlexibleHeight(ideal: ideal, min: min, max: max)
         }
+        // Child containers whose own max derives from their content report a provider instead of a value
+        $0.set_flexibleWidthLazy(lazyFlexibleWidth)
+        $0.set_flexibleHeightLazy(lazyFlexibleHeight)
         return ComposeResult.ok
     } in: {
         // Render the container content with the above environment setup

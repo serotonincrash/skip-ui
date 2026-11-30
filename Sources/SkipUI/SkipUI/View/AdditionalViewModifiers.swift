@@ -553,9 +553,11 @@ extension View {
             EnvironmentValues.shared.setValues {
                 if horizontal {
                     $0.set_flexibleWidth(nil)
+                    $0.set_flexibleWidthLazy(nil)
                 }
                 if vertical {
                     $0.set_flexibleHeight(nil)
+                    $0.set_flexibleHeightLazy(nil)
                 }
                 return ComposeResult.ok
             } in: {

@@ -102,6 +102,7 @@ public struct HStack : View, Renderable {
                         }
                         EnvironmentValues.shared.setValues {
                             $0.set_flexibleWidthModifier(flexibleWidthModifier)
+                            $0.set_flexibleWidthModifierLazy(nil)
                             $0.set_horizontalStackVerticalAlignmentKey(alignment.key)
                             return ComposeResult.ok
                         } in: {
@@ -123,6 +124,7 @@ public struct HStack : View, Renderable {
                         }
                         EnvironmentValues.shared.setValues {
                             $0.set_flexibleWidthModifier(flexibleWidthModifier)
+                            $0.set_flexibleWidthModifierLazy({ ideal, min, maxProvider in flexibleRowModifierLazy(ideal, min, maxProvider) })
                             $0.set_horizontalStackVerticalAlignmentKey(alignment.key)
                             return ComposeResult.ok
                         } in: {
@@ -180,6 +182,7 @@ public struct HStack : View, Renderable {
                     }
                     EnvironmentValues.shared.setValues {
                         $0.set_flexibleWidthModifier(flexibleWidthModifier)
+                        $0.set_flexibleWidthModifierLazy(nil)
                         $0.set_horizontalStackVerticalAlignmentKey(alignment.key)
                         return ComposeResult.ok
                     } in: {
@@ -206,6 +209,7 @@ public struct HStack : View, Renderable {
                     }
                     EnvironmentValues.shared.setValues {
                         $0.set_flexibleWidthModifier(flexibleWidthModifier)
+                        $0.set_flexibleWidthModifierLazy({ ideal, min, maxProvider in flexibleRowModifierLazy(ideal, min, maxProvider) })
                         $0.set_horizontalStackVerticalAlignmentKey(alignment.key)
                         return ComposeResult.ok
                     } in: {
