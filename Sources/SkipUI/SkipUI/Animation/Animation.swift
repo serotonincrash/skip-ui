@@ -21,6 +21,7 @@ import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.TwoWayConverter
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -631,24 +632,48 @@ public enum AnimationCompletionCriteria : Hashable {
     // SKIP NOWARN
     let resetValue = rememberSaveable(stateSaver: context.stateSaver as Saver<T?, Any>) { mutableStateOf<T?>(nil) }
     let animatable = remember { Animatable(resetValue.value ?? value, converter) }
-    let isAnimating = animatable.isRunning || animatable.value != animatable.targetValue
+    let isVisible = EnvironmentValues.shared._isTabContentVisible
+    let isPausedInfinite = remember { InfiniteAnimationPause() }
+    let isAnimating = animatable.isRunning || animatable.value != animatable.targetValue || isPausedInfinite.value
     if isAnimating || animatable.value != value {
         let animation = Animation.current(isAnimating: isAnimating)
-        LaunchedEffect(value, animation) {
+        LaunchedEffect(value, animation, isVisible) {
+            // Inline rather than a helper: a Swift async helper transpiles to Async.run, which leaves the
+            // composition's frame clock that animateTo needs
             if let animation {
                 if animation.isInfinite {
+                    // Pause an infinite animation while its content is hidden (a retained, unselected tab), where it
+                    // would otherwise keep ticking and recomposing every frame; restart it from its initial value when
+                    // the content is shown again, as iOS does
+                    guard isVisible else {
+                        isPausedInfinite.value = true
+                        return
+                    }
+                    if isPausedInfinite.value, let start = resetValue.value {
+                        animatable.snapTo(start)
+                    }
+                    isPausedInfinite.value = false
                     resetValue.value = animatable.value // Remember infinite animation start value
                 } else {
                     resetValue.value = nil
                 }
                 animatable.animateTo(value, animationSpec: animation.asAnimationSpec() as! AnimationSpec<T>)
             } else {
+                isPausedInfinite.value = false
                 resetValue.value = nil
                 animatable.snapTo(value)
             }
         }
     }
     return animatable
+}
+
+/// Whether an infinite animation was paused because its content was hidden.
+///
+/// A plain holder rather than snapshot state: it is only read when the content's visibility changes, which already
+/// recomposes, and snapshot reads here would interfere with `withAnimation` provenance tracking.
+final class InfiniteAnimationPause {
+    var value = false
 }
 
 /// Animatable plumbing for modifiers that capture provenance at entry: `animTx` carries the
@@ -666,7 +691,9 @@ public enum AnimationCompletionCriteria : Hashable {
     // SKIP NOWARN
     let resetValue = rememberSaveable(stateSaver: context.stateSaver as Saver<T?, Any>) { mutableStateOf<T?>(nil) }
     let animatable = remember { Animatable(resetValue.value ?? value, converter) }
-    let isAnimating = animatable.isRunning || animatable.value != animatable.targetValue
+    let isVisible = EnvironmentValues.shared._isTabContentVisible
+    let isPausedInfinite = remember { InfiniteAnimationPause() }
+    let isAnimating = animatable.isRunning || animatable.value != animatable.targetValue || isPausedInfinite.value
     let isNewTarget = animatable.targetValue != value
     if isAnimating || animatable.value != value {
         // A new target with no provenance is a plain state write, so it must cancel any
@@ -675,15 +702,29 @@ public enum AnimationCompletionCriteria : Hashable {
         // a changed drag operand from a plain replacement of the animated anchor. Keeping
         // the old interpolation for every plain target would also animate intentional snaps.
         let animation = Animation.current(isAnimating: isAnimating && !isNewTarget, animTx: animTx)
-        LaunchedEffect(value, animation) {
+        LaunchedEffect(value, animation, isVisible) {
+            // Inline rather than a helper: a Swift async helper transpiles to Async.run, which leaves the
+            // composition's frame clock that animateTo needs
             if let animation {
                 if animation.isInfinite {
+                    // Pause an infinite animation while its content is hidden (a retained, unselected tab), where it
+                    // would otherwise keep ticking and recomposing every frame; restart it from its initial value when
+                    // the content is shown again, as iOS does
+                    guard isVisible else {
+                        isPausedInfinite.value = true
+                        return
+                    }
+                    if isPausedInfinite.value, let start = resetValue.value {
+                        animatable.snapTo(start)
+                    }
+                    isPausedInfinite.value = false
                     resetValue.value = animatable.value // Remember infinite animation start value
                 } else {
                     resetValue.value = nil
                 }
                 animatable.animateTo(value, animationSpec: animation.asAnimationSpec() as! AnimationSpec<T>)
             } else {
+                isPausedInfinite.value = false
                 resetValue.value = nil
                 animatable.snapTo(value)
             }
