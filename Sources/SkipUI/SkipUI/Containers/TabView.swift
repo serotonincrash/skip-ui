@@ -642,11 +642,20 @@ public struct TabView : View, Renderable {
                 }
                 return ComposeResult.ok
             } in: {
-                let renderables = EvaluateContent(context: context)
-                if renderables.size > arguments.tabIndex {
-                    renderables[arguments.tabIndex].Render(context: context)
-                }
+                RenderTabContent(tabIndex: arguments.tabIndex, context: context)
             }
+        }
+    }
+
+    /// Evaluates and renders one tab's content.
+    ///
+    /// Separate from `RenderEntry`, with only the tab index and context as arguments, so that a change to the
+    /// tab's safe area alone (e.g. the keyboard covering the tab bar) reaches safe area readers through the
+    /// environment without re-evaluating the tab's content, which for a bridged view re-runs its whole body.
+    @Composable private func RenderTabContent(tabIndex: Int, context: ComposeContext) {
+        let renderables = EvaluateContent(context: context)
+        if renderables.size > tabIndex {
+            renderables[tabIndex].Render(context: context)
         }
     }
 
