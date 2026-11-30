@@ -45,9 +45,10 @@ class NavigationScrollRecompositionTests {
         scrollable.performTouchInput { up() }
         rule.waitForIdle()
         assertTrue("$name: the drag must collapse the bar and scroll new rows into view: $compositions", compositions.size > initial.size)
-        // The content's safe area changes once, when the bar comes to rest collapsed. Reading the bar's
-        // per-frame collapse state during composition instead recomposes each row once per frame.
-        val recomposed = compositions.filter { (index, count) -> count > (initial[index] ?: 1) + 1 }
+        // The content's safe area changes once, when the bar comes to rest collapsed, and lazy containers must not
+        // recompose their items for it (IgnoresSafeAreaLayout skips its target when its output is unchanged).
+        // Reading the bar's per-frame collapse state during composition instead recomposes each row once per frame.
+        val recomposed = compositions.filter { (index, count) -> count > (initial[index] ?: 1) }
         assertTrue("$name: rows recomposed on scroll frames while the title bar collapsed: $recomposed", recomposed.isEmpty())
     }
 

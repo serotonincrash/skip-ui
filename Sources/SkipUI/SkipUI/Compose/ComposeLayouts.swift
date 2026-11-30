@@ -248,7 +248,7 @@ private func flexibleLayoutFloat(_ value: CGFloat?) -> Float? {
             edgesState.value = newEdges
         }, content: {
             let expansion = IntRect(top: expansionTop, left: expansionLeft, bottom: expansionBottom, right: expansionRight)
-            target(expansion, edges.intersection(checkEdges))
+            IgnoresSafeAreaTarget(expansion: expansion, edgesRawValue: edges.intersection(checkEdges).rawValue, target: target)
         }) { measurables, constraints in
             guard !measurables.isEmpty() else {
                 return layout(width: 0, height: 0) {}
@@ -271,6 +271,16 @@ private func flexibleLayoutFloat(_ value: CGFloat?) -> Float? {
             }
         }
     }
+}
+
+/// Calls an ``IgnoresSafeAreaLayout`` target only when its output changes.
+///
+/// The layout reads the safe area, so any safe area change (a collapsing navigation bar coming to rest, the keyboard
+/// covering a tab bar) re-runs it. Invoking the target inline there re-runs it too, because a freshly built `Edge.Set`
+/// is neither stable nor identical, and a lazy container's target then recomposes every visible item. Passing the
+/// edges as their raw value lets Compose skip the target when expansion and edges are unchanged.
+@Composable private func IgnoresSafeAreaTarget(expansion: IntRect, edgesRawValue: Int, target: @Composable (IntRect, Edge.Set) -> Void) {
+    target(expansion, Edge.Set(rawValue: edgesRawValue))
 }
 
 private func adjacentSafeAreaEdges(bounds: Rect, safeArea: SafeArea, isRTL: Bool, checkEdges: Edge.Set, bottomTolerancePx: Float = Float(0.1)) -> Edge.Set {
