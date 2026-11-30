@@ -1233,6 +1233,21 @@ private func mergeNavigationDestinationsWithLayoutHints(_ destinations: Navigati
     private func navigate(pushKey: SkipNavigationStackPushKey, route: String, destination: ((Any) -> any View)?, layoutHints: NavigationStackLayoutHints?, targetValue: Any, binding: Binding<Bool>? = nil) -> String? {
         // We see a top app bar glitch when the keyboard animates away after push, so manually dismiss it first
         keyboardController?.hide()
+        // SwiftUI stacks a second screen when the same value is pushed again (e.g. a double tap on a row), but back
+        // stack keys must be unique: entries' saveable state is keyed by them, and Compose throws "Key ... was used
+        // multiple times" when two live entries share one. Number repeated pushes (#2, #3, ...) like the static
+        // destinations' 99/0, 99/1, ... so a first push keeps its plain key and saved state.
+        var pushKey = pushKey
+        var route = route
+        if navBackStack.contains(pushKey) {
+            let baseIdentifier = pushKey.identifier
+            var occurrence = 2
+            repeat {
+                pushKey = SkipNavigationStackPushKey(destinationIndex: pushKey.destinationIndex, identifier: baseIdentifier + "#" + String(describing: occurrence))
+                occurrence += 1
+            } while navBackStack.contains(pushKey)
+            route = Self.route(for: pushKey.destinationIndex, valueString: pushKey.identifier)
+        }
         navBackStack.add(pushKey)
         let entryId = stableEntryId(forKey: pushKey)
         var state = backStackState[entryId]
