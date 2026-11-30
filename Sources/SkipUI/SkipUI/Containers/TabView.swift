@@ -7,6 +7,7 @@ import SkipModel
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -424,7 +425,9 @@ public struct TabView : View, Renderable {
                                 let currentRoute = String(describing: selectedTabIndex.value) // Note: forces recompose of this context on tab navigation
                                 PaddingLayout(padding: EdgeInsets(top: 0.0, leading: 0.0, bottom: 0.0, trailing: 0.0), context: context.content()) { context in
                                     let tabsState = rememberUpdatedState(tabs)
-                                    let containerColor = showScrolledBackground ? tabBarBackgroundColor : unscrolledTabBarBackgroundColor
+                                    // Fade between the scroll-edge and scrolled backgrounds like iOS, rather than switching
+                                    // instantly when the content under the bar starts or stops scrolling (or the tab changes)
+                                    let containerColor = animateColorAsState(targetValue: showScrolledBackground ? tabBarBackgroundColor : unscrolledTabBarBackgroundColor, animationSpec: tween(durationMillis: 250)).value
                                     let onItemClick: (Int) -> Void = { tabIndex in
                                         let route = String(describing: tabIndex)
                                         if let selection, let tagValue = tagValue(route: route, in: tabRenderables) {
