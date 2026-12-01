@@ -495,7 +495,9 @@ public struct Image : View, Renderable, Equatable {
             } else {
                 tintColor ?? Color.primary.colorImpl()
             }
-            Icon(imageVector: image, contentDescription: name, modifier: modifier, tint: iconTint)
+            // A symbol name ("play.fill") is a poor description, but the only one an unlabeled symbol has
+            let description: String? = EnvironmentValues.shared._isAccessibilityLabeled ? nil : name
+            Icon(imageVector: image, contentDescription: description, modifier: modifier, tint: iconTint)
         }
     }
 

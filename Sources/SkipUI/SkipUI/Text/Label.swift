@@ -12,6 +12,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 #endif
 
@@ -83,7 +85,18 @@ public struct Label : View, Renderable {
         case .titleOnly:
             RenderTitle(context: context)
         case .iconOnly:
-            RenderImage(context: context, imageColor: imageColor)
+            // The hidden title still labels the icon for accessibility, as in SwiftUI
+            if let titleText = title.Evaluate(context: context, options: 0).firstOrNull()?.strip() as? Text {
+                let description = titleText.localizedTextString()
+                EnvironmentValues.shared.setValues {
+                    $0.set_isAccessibilityLabeled(true)
+                    return ComposeResult.ok
+                } in: {
+                    RenderImage(context: context.content(modifier: context.modifier.semantics { contentDescription = description }), imageColor: imageColor)
+                }
+            } else {
+                RenderImage(context: context, imageColor: imageColor)
+            }
         default:
             RenderLabel(context: context, imageColor: imageColor, titlePadding: titlePadding)
         }
@@ -91,7 +104,13 @@ public struct Label : View, Renderable {
 
     @Composable private func RenderLabel(context: ComposeContext, imageColor: Color?, titlePadding: Double) {
         Row(modifier: context.modifier, horizontalArrangement: Arrangement.spacedBy(8.dp), verticalAlignment: androidx.compose.ui.Alignment.CenterVertically) {
-            RenderImage(context: context.content(), imageColor: imageColor)
+            // The title labels the icon too, as in SwiftUI
+            EnvironmentValues.shared.setValues {
+                $0.set_isAccessibilityLabeled(true)
+                return ComposeResult.ok
+            } in: {
+                RenderImage(context: context.content(), imageColor: imageColor)
+            }
             Box(modifier: Modifier.padding(start: titlePadding.dp)) {
                 RenderTitle(context: context.content())
             }

@@ -38,7 +38,10 @@ extension View {
     // SKIP @bridge
     public func accessibilityLabel(_ label: Text, isEnabled: Bool = true) -> any View {
         #if SKIP
-        return ModifiedContent(content: self, modifier: RenderModifier(role: .accessibility) {
+        // The label replaces the content's own descriptions, as in SwiftUI: Compose would otherwise append each
+        // symbol image's name ("Play, play.fill")
+        let content = isEnabled ? environment(\._isAccessibilityLabeled, true, affectsEvaluate: false) : self
+        return ModifiedContent(content: content, modifier: RenderModifier(role: .accessibility) {
             if isEnabled {
                 let description = label.localizedTextString()
                 return $0.modifier.semantics { contentDescription = description }
@@ -53,7 +56,8 @@ extension View {
 
     public func accessibilityLabel(_ label: String, isEnabled: Bool = true) -> any View {
         #if SKIP
-        return ModifiedContent(content: self, modifier: RenderModifier(role: .accessibility) {
+        let content = isEnabled ? environment(\._isAccessibilityLabeled, true, affectsEvaluate: false) : self
+        return ModifiedContent(content: content, modifier: RenderModifier(role: .accessibility) {
             if isEnabled {
                 return $0.modifier.semantics { contentDescription = label }
             } else {

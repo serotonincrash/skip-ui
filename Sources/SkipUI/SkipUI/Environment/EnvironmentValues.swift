@@ -1035,6 +1035,13 @@ extension EnvironmentValues {
         get { builtinValue(key: "_symbolVariants", defaultValue: { SymbolVariants.none }) as! SymbolVariants }
         set { setBuiltinValue(key: "_symbolVariants", value: newValue, defaultValue: { SymbolVariants.none }) }
     }
+
+    /// Whether an enclosing view already supplies the accessibility label (`accessibilityLabel`, or a `Label`'s title),
+    /// so symbol images must not add their symbol names to it.
+    var _isAccessibilityLabeled: Bool {
+        get { builtinValue(key: "_isAccessibilityLabeled", defaultValue: { false }) as! Bool }
+        set { setBuiltinValue(key: "_isAccessibilityLabeled", value: newValue, defaultValue: { false }) }
+    }
 }
 #endif
 
