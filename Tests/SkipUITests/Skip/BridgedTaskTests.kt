@@ -132,4 +132,27 @@ class BridgedTaskTests {
         rule.runOnIdle { assertEquals(1, starts.get()); present.value = false }
         rule.runOnIdle { assertNull(handlers.single().onCancel) }
     }
+
+    /** A retained tab or covered navigation screen keeps its content composed but hidden: its bridged task must not
+     *  run there, hiding it must cancel the running one, and showing it again must start a fresh one. */
+    @Test fun hiddenContentCancelsAndRestartsBridgedTask() {
+        val visible = mutableStateOf(false)
+        val starts = AtomicInteger()
+        val cancellations = AtomicInteger()
+        rule.setContent {
+            EnvironmentValues.shared.setValues({ env -> env.set_isContentVisible(visible.value); ComposeResult.ok }, {
+                Color.clear.task(id = 0, bridgedAction = { completion ->
+                    starts.incrementAndGet()
+                    completion.onCancel = { cancellations.incrementAndGet(); completion.run() }
+                }).Compose(ComposeContext())
+            })
+        }
+        rule.runOnIdle { assertEquals("Hidden content must not start its task", 0, starts.get()) }
+        rule.runOnIdle { visible.value = true }
+        rule.runOnIdle { assertEquals(1, starts.get()); assertEquals(0, cancellations.get()) }
+        rule.runOnIdle { visible.value = false }
+        rule.runOnIdle { assertEquals("Hiding must cancel the running task", 1, cancellations.get()) }
+        rule.runOnIdle { visible.value = true }
+        rule.runOnIdle { assertEquals(2, starts.get()); assertEquals(1, cancellations.get()) }
+    }
 }
