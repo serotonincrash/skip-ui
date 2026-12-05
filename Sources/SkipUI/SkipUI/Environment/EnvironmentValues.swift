@@ -710,6 +710,31 @@ extension EnvironmentValues {
         set { setBuiltinValue(key: "_flexibleHeightModifier", value: newValue, defaultValue: { nil }) }
     }
 
+    /// Like `_flexibleWidth`, for a container whose max derives from its content: `maxProvider` resolves at measure
+    /// time, after the content has composed, so the first frame lays out with the content's real flexibility.
+    var _flexibleWidthLazy: (@Composable (Float?, Float?, () -> Float?) -> Modifier)? {
+        get { builtinValue(key: "_flexibleWidthLazy", defaultValue: { nil }) as! (@Composable (Float?, Float?, () -> Float?) -> Modifier)? }
+        set { setBuiltinValue(key: "_flexibleWidthLazy", value: newValue, defaultValue: { nil }) }
+    }
+
+    /// Height counterpart of `_flexibleWidthLazy`.
+    var _flexibleHeightLazy: (@Composable (Float?, Float?, () -> Float?) -> Modifier)? {
+        get { builtinValue(key: "_flexibleHeightLazy", defaultValue: { nil }) as! (@Composable (Float?, Float?, () -> Float?) -> Modifier)? }
+        set { setBuiltinValue(key: "_flexibleHeightLazy", value: newValue, defaultValue: { nil }) }
+    }
+
+    /// Stack-specific modifier for a child whose flexible max resolves at measure time.
+    var _flexibleWidthModifierLazy: ((Float?, Float?, () -> Float?) -> Modifier)? {
+        get { builtinValue(key: "_flexibleWidthModifierLazy", defaultValue: { nil }) as! ((Float?, Float?, () -> Float?) -> Modifier)? }
+        set { setBuiltinValue(key: "_flexibleWidthModifierLazy", value: newValue, defaultValue: { nil }) }
+    }
+
+    /// Height counterpart of `_flexibleWidthModifierLazy`.
+    var _flexibleHeightModifierLazy: ((Float?, Float?, () -> Float?) -> Modifier)? {
+        get { builtinValue(key: "_flexibleHeightModifierLazy", defaultValue: { nil }) as! ((Float?, Float?, () -> Float?) -> Modifier)? }
+        set { setBuiltinValue(key: "_flexibleHeightModifierLazy", value: newValue, defaultValue: { nil }) }
+    }
+
     var _flexibleWidthModifier: ((Float?, Float?, Float?) -> Modifier)? {
         get { builtinValue(key: "_flexibleWidthModifier", defaultValue: { nil }) as! ((Float?, Float?, Float?) -> Modifier)? }
         set { setBuiltinValue(key: "_flexibleWidthModifier", value: newValue, defaultValue: { nil }) }
@@ -934,6 +959,16 @@ extension EnvironmentValues {
         set { setBuiltinValue(key: "_scrollContentBackground", value: newValue, defaultValue: { nil }) }
     }
 
+    /// Whether this content is on screen as far as its containers know.
+    ///
+    /// A `TabView` keeps visited tabs, and a `NavigationStack` the screens beneath its top, composed but hidden, like
+    /// iOS keeps their views alive, and sets this to false for them; `onAppear`, `onDisappear` and `task` follow it so
+    /// they fire on tab switches, pushes and pops as they do on iOS.
+    var _isContentVisible: Bool {
+        get { builtinValue(key: "_isContentVisible", defaultValue: { true }) as! Bool }
+        set { setBuiltinValue(key: "_isContentVisible", value: newValue, defaultValue: { true }) }
+    }
+
     var _scrollDisabled: Bool {
         get { builtinValue(key: "_scrollDisabled", defaultValue: { false }) as! Bool }
         set { setBuiltinValue(key: "_scrollDisabled", value: newValue, defaultValue: { false }) }
@@ -999,6 +1034,13 @@ extension EnvironmentValues {
     var _symbolVariants: SymbolVariants {
         get { builtinValue(key: "_symbolVariants", defaultValue: { SymbolVariants.none }) as! SymbolVariants }
         set { setBuiltinValue(key: "_symbolVariants", value: newValue, defaultValue: { SymbolVariants.none }) }
+    }
+
+    /// Whether an enclosing view already supplies the accessibility label (`accessibilityLabel`, or a `Label`'s title),
+    /// so symbol images must not add their symbol names to it.
+    var _isAccessibilityLabeled: Bool {
+        get { builtinValue(key: "_isAccessibilityLabeled", defaultValue: { false }) as! Bool }
+        set { setBuiltinValue(key: "_isAccessibilityLabeled", value: newValue, defaultValue: { false }) }
     }
 }
 #endif

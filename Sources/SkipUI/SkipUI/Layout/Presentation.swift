@@ -100,7 +100,10 @@ private let AlertDialogMaxWidth: Dp = 560.dp
     let isPresentedValue = isPresented.get()
     let presentingKeyboardController = LocalSoftwareKeyboardController.current
     let restoreKeyboard = remember { mutableStateOf(false) }
-    let keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    // Read the keyboard only when presenting: a composition read here would recompose the
+    // presenter on every IME animation frame, even with no sheet shown
+    let imeInsets = WindowInsets.ime
+    let imeDensity = LocalDensity.current
     let windowFocused = LocalWindowInfo.current.isWindowFocused
     let presentationVisible = isPresentedValue || sheetState.isVisible
     LaunchedEffect(presentationVisible, windowFocused) {
@@ -112,7 +115,7 @@ private let AlertDialogMaxWidth: Dp = 560.dp
     if isPresentedValue {
         LaunchedEffect(true) {
             // Preserve the presenting field's focus and restore its keyboard after dismissal.
-            restoreKeyboard.value = keyboardVisible
+            restoreKeyboard.value = imeInsets.getBottom(imeDensity) > 0
             presentingKeyboardController?.hide()
         }
     }
@@ -179,14 +182,14 @@ private let AlertDialogMaxWidth: Dp = 560.dp
                 case let .height(h):
                     // A fixed detent describes usable content height, excluding system bars.
                     // The bottom inset is consumed by PresentationRoot or the spacer below it.
-                    let bottomBarHeight = max(0.dp, WindowInsets.systemBars.asPaddingValues().calculateBottomPadding() - windowKeyboardInsets().asPaddingValues().calculateBottomPadding())
-                    let topBarHeight = windowSafeDrawingInsets().asPaddingValues().calculateTopPadding()
+                    let bottomBarHeight = imeUncoveredBottomInset()
+                    let topBarHeight = windowSafeTopInset()
                     inset = max(topBarHeight + (24 * sheetDepth).dp + 44.dp, screenHeight - h.dp - bottomBarHeight)
                 case let .fraction(f):
                     inset = screenHeight * Float(1 - f)
                 default:
                     // We have to delay access to WindowInsets until inside the ModalBottomSheet composable to get accurate values
-                    let topBarHeight = windowSafeDrawingInsets().asPaddingValues().calculateTopPadding()
+                    let topBarHeight = windowSafeTopInset()
                     // Add 44 for draggable area in case content is not draggable
                     inset = topBarHeight + (24 * sheetDepth).dp + 44.dp
                 }
@@ -207,7 +210,7 @@ private let AlertDialogMaxWidth: Dp = 560.dp
             } else if !isEdgeToEdge {
                 systemBarEdges.remove(.top)
                 systemBarEdges.remove(.bottom)
-                let inset = windowSafeDrawingInsets().asPaddingValues().calculateTopPadding()
+                let inset = windowSafeTopInset()
                 topInset.value = inset
                 // Push the presentation root content area below the top bar
                 androidx.compose.foundation.layout.Spacer(modifier: Modifier.height(inset))
@@ -240,7 +243,7 @@ private let AlertDialogMaxWidth: Dp = 560.dp
             }
             if !isEdgeToEdge {
                 // Move the presentation root content area above the bottom bar
-                let inset = max(0.dp, WindowInsets.systemBars.asPaddingValues().calculateBottomPadding() - windowKeyboardInsets().asPaddingValues().calculateBottomPadding())
+                let inset = imeUncoveredBottomInset()
                 androidx.compose.foundation.layout.Spacer(modifier: Modifier.height(inset))
             }
         }

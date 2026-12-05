@@ -27,6 +27,8 @@ import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.VerticalAlignmentLine
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.ParentDataModifierNode
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -1371,16 +1373,22 @@ private inline fun intrinsicCrossAxisSize(
     return crossAxisMax
 }
 
-internal class LayoutFlexibleElement(val ideal: Float?, val min: Float?, val max: Float?):
+/**
+ * Flexible parent data for a stack child. `maxProvider` resolves a content-derived max when the stack reads parent
+ * data during measurement, after the child's content has composed; a max captured when the child's own modifier was
+ * built (before its content composed) is stale on the first frame and lays the stack out wrongly until it settles.
+ */
+internal class LayoutFlexibleElement(val ideal: Float?, val min: Float?, val max: Float?, val maxProvider: (() -> Float?)? = null):
     ModifierNodeElement<LayoutFlexibleNode>() {
     override fun create(): LayoutFlexibleNode {
-        return LayoutFlexibleNode(ideal, min, max)
+        return LayoutFlexibleNode(ideal, min, max, maxProvider)
     }
 
     override fun update(node: LayoutFlexibleNode) {
         node.ideal = ideal ?: node.ideal
         node.min = min ?: node.min
         node.max = max ?: node.max
+        node.maxProvider = maxProvider
     }
 
     override fun InspectorInfo.inspectableProperties() {
@@ -1395,24 +1403,84 @@ internal class LayoutFlexibleElement(val ideal: Float?, val min: Float?, val max
         var result = ideal.hashCode()
         result = 31 * result + min.hashCode()
         result = 31 * result + max.hashCode()
+        result = 31 * result + maxProvider.hashCode()
         return result
     }
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         val otherModifier = other as? LayoutFlexibleElement ?: return false
-        return ideal == otherModifier.ideal && min == otherModifier.min && max == otherModifier.max
+        return ideal == otherModifier.ideal && min == otherModifier.min && max == otherModifier.max && maxProvider === otherModifier.maxProvider
     }
 }
 
-internal class LayoutFlexibleNode(var ideal: Float?, var min: Float?, var max: Float?) :
+internal class LayoutFlexibleNode(var ideal: Float?, var min: Float?, var max: Float?, var maxProvider: (() -> Float?)? = null) :
     ParentDataModifierNode, Modifier.Node() {
-    override fun Density.modifyParentData(parentData: Any?) =
-        ((parentData as? RowColumnParentData) ?: RowColumnParentData()).also {
+    override fun Density.modifyParentData(parentData: Any?): Any? {
+        val resolvedMax = max ?: maxProvider?.invoke()
+        if (ideal == null && min == null && resolvedMax == null) {
+            // Nothing flexible (yet): leave the parent data as if this modifier were absent
+            return parentData
+        }
+        return ((parentData as? RowColumnParentData) ?: RowColumnParentData()).also {
             it.flexibleIdeal = ideal ?: it.flexibleIdeal
             it.flexibleMin = min ?: it.flexibleMin
-            it.flexibleMax = max ?: it.flexibleMax
+            it.flexibleMax = resolvedMax ?: it.flexibleMax
         }
+    }
+}
+
+/** Stack-row flexible modifier whose max is resolved at measure time. See [LayoutFlexibleElement]. */
+internal fun flexibleRowModifierLazy(ideal: Float?, min: Float?, maxProvider: () -> Float?): Modifier {
+    return Modifier.then(LayoutFlexibleElement(ideal = ideal, min = min, max = null, maxProvider = maxProvider))
+        .applyNonExpandingFlexibleWidth(ideal = ideal, min = min, max = null)
+}
+
+/** Stack-column flexible modifier whose max is resolved at measure time. See [LayoutFlexibleElement]. */
+internal fun flexibleColumnModifierLazy(ideal: Float?, min: Float?, maxProvider: () -> Float?): Modifier {
+    return Modifier.then(LayoutFlexibleElement(ideal = ideal, min = min, max = null, maxProvider = maxProvider))
+        .applyNonExpandingFlexibleHeight(ideal = ideal, min = min, max = null)
+}
+
+/** Fills the available width when `maxProvider` resolves to an expanding value at measure time. */
+internal fun flexibleFillWidthLazy(maxProvider: () -> Float?): Modifier = Modifier.then(FlexibleFillLazyElement(maxProvider, isWidth = true))
+
+/** Fills the available height when `maxProvider` resolves to an expanding value at measure time. */
+internal fun flexibleFillHeightLazy(maxProvider: () -> Float?): Modifier = Modifier.then(FlexibleFillLazyElement(maxProvider, isWidth = false))
+
+/** Compares by provider identity so a remembered provider yields an equal modifier across compositions. */
+internal class FlexibleFillLazyElement(val maxProvider: () -> Float?, val isWidth: Boolean) : ModifierNodeElement<FlexibleFillLazyNode>() {
+    override fun create() = FlexibleFillLazyNode(maxProvider, isWidth)
+    override fun update(node: FlexibleFillLazyNode) {
+        node.maxProvider = maxProvider
+        node.isWidth = isWidth
+    }
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        val otherElement = other as? FlexibleFillLazyElement ?: return false
+        return maxProvider === otherElement.maxProvider && isWidth == otherElement.isWidth
+    }
+    override fun hashCode(): Int = 31 * maxProvider.hashCode() + isWidth.hashCode()
+    override fun InspectorInfo.inspectableProperties() {
+        name = "flexibleFillLazy"
+    }
+}
+
+internal class FlexibleFillLazyNode(var maxProvider: () -> Float?, var isWidth: Boolean) : LayoutModifierNode, Modifier.Node() {
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val expanding = maxProvider()?.isFlexibleExpanding == true
+        val fillConstraints = if (!expanding) {
+            constraints
+        } else if (isWidth && constraints.hasBoundedWidth) {
+            constraints.copy(minWidth = constraints.maxWidth)
+        } else if (!isWidth && constraints.hasBoundedHeight) {
+            constraints.copy(minHeight = constraints.maxHeight)
+        } else {
+            constraints
+        }
+        val placeable = measurable.measure(fillConstraints)
+        return layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
 }
 
 internal class WithAlignmentLineBlockElement(val block: (Measured) -> Int) :

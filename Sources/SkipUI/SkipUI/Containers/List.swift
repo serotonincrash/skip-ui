@@ -58,6 +58,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -277,7 +278,14 @@ public final class List : View, Renderable {
         let rearmingItems = remember { mutableStateOf(false) }
         // A sheet's keyboard can temporarily resize the covered list. Adopt its updates
         // immediately instead of animating from positions in that temporary viewport.
-        let isCoveredByKeyboard = !LocalWindowInfo.current.isWindowFocused && WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        // The ime inset read observes every keyboard animation frame; deriving the boolean
+        // keeps those frames from recomposing this scope when the value is unchanged
+        let listDensity = LocalDensity.current
+        let listImeInsets = WindowInsets.ime
+        let isWindowFocused = LocalWindowInfo.current.isWindowFocused
+        let isCoveredByKeyboard = remember(isWindowFocused, listDensity) { derivedStateOf {
+            !isWindowFocused && listImeInsets.getBottom(listDensity) > 0
+        } }.value
         let isSearching = searchableState?.isSearching.value == true
         let isUnanimatedUpdate = Animation.current(isAnimating: false) == nil || isCoveredByKeyboard || isSearching
         if isSearching || isCoveredByKeyboard {
@@ -386,7 +394,9 @@ public final class List : View, Renderable {
                             isFirstInSection: styling.style != .plain && itemCollector.value.isFirstInSection(itemIndex),
                             isLastInSection: styling.style != .plain && itemCollector.value.isLastInSection(itemIndex),
                             suppressAnimation: suppressTextInputAnimation,
-                            animatedModifier: (rearmingItems.value ? Modifier.animateItem(fadeInSpec: nil, fadeOutSpec: nil) : Modifier.animateItem(fadeOutSpec: nil))
+                            rearmingItems: rearmingItems,
+                            rearmedModifier: Modifier.animateItem(fadeInSpec: nil, fadeOutSpec: nil),
+                            animatedModifier: Modifier.animateItem(fadeOutSpec: nil)
                         ) { itemModifier, decorationModifier in
                             EnvironmentValues.shared.setValues {
                                 $0.set_listItemTextInputFocused(textInputFocused)
@@ -416,7 +426,9 @@ public final class List : View, Renderable {
                             isFirstInSection: styling.style != .plain && itemCollector.value.isFirstInSection(startItemIndex + offset + index),
                             isLastInSection: styling.style != .plain && itemCollector.value.isLastInSection(startItemIndex + offset + index),
                             suppressAnimation: suppressTextInputAnimation,
-                            animatedModifier: (rearmingItems.value ? Modifier.animateItem(fadeInSpec: nil, fadeOutSpec: nil) : Modifier.animateItem(fadeOutSpec: nil))
+                            rearmingItems: rearmingItems,
+                            rearmedModifier: Modifier.animateItem(fadeInSpec: nil, fadeOutSpec: nil),
+                            animatedModifier: Modifier.animateItem(fadeOutSpec: nil)
                         ) { itemModifier, decorationModifier in
                             EnvironmentValues.shared.setValues {
                                 $0.set_listItemTextInputFocused(textInputFocused)
@@ -445,7 +457,9 @@ public final class List : View, Renderable {
                             isFirstInSection: styling.style != .plain && itemCollector.value.isFirstInSection(startItemIndex + offset + index),
                             isLastInSection: styling.style != .plain && itemCollector.value.isLastInSection(startItemIndex + offset + index),
                             suppressAnimation: suppressTextInputAnimation,
-                            animatedModifier: (rearmingItems.value ? Modifier.animateItem(fadeInSpec: nil, fadeOutSpec: nil) : Modifier.animateItem(fadeOutSpec: nil))
+                            rearmingItems: rearmingItems,
+                            rearmedModifier: Modifier.animateItem(fadeInSpec: nil, fadeOutSpec: nil),
+                            animatedModifier: Modifier.animateItem(fadeOutSpec: nil)
                         ) { itemModifier, decorationModifier in
                             EnvironmentValues.shared.setValues {
                                 $0.set_listItemTextInputFocused(textInputFocused)
@@ -474,7 +488,9 @@ public final class List : View, Renderable {
                             isFirstInSection: styling.style != .plain && itemCollector.value.isFirstInSection(startItemIndex + offset + index),
                             isLastInSection: styling.style != .plain && itemCollector.value.isLastInSection(startItemIndex + offset + index),
                             suppressAnimation: suppressTextInputAnimation,
-                            animatedModifier: (rearmingItems.value ? Modifier.animateItem(fadeInSpec: nil, fadeOutSpec: nil) : Modifier.animateItem(fadeOutSpec: nil))
+                            rearmingItems: rearmingItems,
+                            rearmedModifier: Modifier.animateItem(fadeInSpec: nil, fadeOutSpec: nil),
+                            animatedModifier: Modifier.animateItem(fadeOutSpec: nil)
                         ) { itemModifier, decorationModifier in
                             EnvironmentValues.shared.setValues {
                                 $0.set_listItemTextInputFocused(textInputFocused)
@@ -609,6 +625,8 @@ public final class List : View, Renderable {
     ///   - isFirstInSection: Clips the first row's top corners together with its background.
     ///   - isLastInSection: Clips the final row's bottom corners together with its background.
     ///   - suppressAnimation: Whether the row's focused text input suppresses animations.
+    ///   - rearmingItems: Whether placement animation is being reattached after an unanimated update.
+    ///   - rearmedModifier: The lazy item scope's placement modifier while rearming (no fade-in).
     ///   - animatedModifier: The lazy item scope's animated placement modifier.
     ///   - content: Renders the existing row with placement and decoration modifiers.
     @Composable static func RenderItemAnimation(
@@ -618,18 +636,25 @@ public final class List : View, Renderable {
         isFirstInSection: Bool,
         isLastInSection: Bool,
         suppressAnimation: MutableState<Bool>,
+        rearmingItems: MutableState<Bool>,
+        rearmedModifier: Modifier,
         animatedModifier: Modifier,
         content: @Composable (Modifier, Modifier) -> Void
     ) {
+        // The animation flags flip on a list's first placement (forced off, then rearming, then animated) and
+        // after every unanimated update. Read them only here, and put the placement modifier on a wrapper,
+        // so each flip doesn't re-render the row's content: its arguments stay equal and it skips
         let animate = !forceUnanimatedItems.value && !suppressAnimation.value
-        let modifier = animate ? animatedModifier : Modifier
+        let modifier = animate ? (rearmingItems.value ? rearmedModifier : animatedModifier) : Modifier
         let topRadius = animateDpAsState(targetValue: isFirstInSection ? cornerRadius.dp : 0.dp, animationSpec: animate ? spring() : snap()).value
         let bottomRadius = animateDpAsState(targetValue: isLastInSection ? cornerRadius.dp : 0.dp, animationSpec: animate ? spring() : snap()).value
         let dragProgress = animateFloatAsState(targetValue: isDragging ? Float(1) : Float(0), animationSpec: tween(durationMillis: 200)).value
         let dragTopRadius = topRadius * (Float(1) - dragProgress)
         let dragBottomRadius = bottomRadius * (Float(1) - dragProgress)
         let decorationModifier = topRadius > 0.dp || bottomRadius > 0.dp ? Modifier.clip(RoundedCornerShape(topStart: dragTopRadius, topEnd: dragTopRadius, bottomStart: dragBottomRadius, bottomEnd: dragBottomRadius)) : Modifier
-        content(modifier, decorationModifier)
+        Box(modifier: modifier) {
+            content(Modifier, decorationModifier)
+        }
     }
 
     /// Build a stable key for section chrome animation state.

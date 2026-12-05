@@ -62,6 +62,7 @@ import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,6 +75,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -87,6 +89,7 @@ import androidx.compose.ui.zIndex
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
@@ -213,6 +216,21 @@ public struct NavigationStack : View, Renderable {
                             }
                         }
                     }
+                    if EnvironmentValues.shared._navigationStackTransitions == nil {
+                        // Keep covered entries alive like iOS rather than disposing and rebuilding them on pop
+                        let entries = rememberDecoratedNavEntries(backStack: navBackStack, entryDecorators: decoratorList, entryProvider: entryProvider)
+                        let isVisible = EnvironmentValues.shared._isContentVisible
+                        RetainedNavigationStack(entries: entries, modifier: modifier, isBackEnabled: isVisible, onBack: { navigator.value.navigateBack() }) { entry, isTop in
+                            EnvironmentValues.shared.setValues {
+                                $0.set_isContentVisible(isVisible && isTop)
+                                return ComposeResult.ok
+                            } in: {
+                                entry.Content()
+                            }
+                        }
+                        return
+                    }
+                    // Custom transitions animate through NavDisplay, which disposes covered entries
                     let defaults = NavDisplayTransitionOptions.navigationStackDefaults
                     let transitions = EnvironmentValues.shared._navigationStackTransitions?(defaults) ?? defaults
                     NavDisplay(
@@ -415,7 +433,14 @@ public struct NavigationStack : View, Renderable {
                                 if heightPx > Float(0.0) {
                                     // Toolbar item content can measure taller in some locales. Keep the content inset
                                     // tied to the standard app bar height so navigation transitions stay stable.
-                                    topBarBottomPx.value = min(heightPx, estimatedTopBarBottomInPresentationPx)
+                                    // A large title bar changes height on every scroll frame while it collapses, and
+                                    // this value feeds the content's safe area, which recomposes everything that reads
+                                    // it. Hold the expanded value until the bar comes to rest fully collapsed or
+                                    // expanded, so the content sees one safe area change per collapse rather than one
+                                    // per frame
+                                    let collapsedFraction = scrollBehavior.state.collapsedFraction
+                                    let isCollapsing = collapsedFraction > Float(0.0) && collapsedFraction < Float(1.0)
+                                    topBarBottomPx.value = isCollapsing ? estimatedTopBarBottomInPresentationPx : min(heightPx, estimatedTopBarBottomInPresentationPx)
                                     measuredTopBarIsInline.value = isInlineTitleDisplayMode
                                 }
                                 measuredTopBarSafeAreaTopPx.value = safeAreaTopPx
@@ -576,6 +601,20 @@ public struct NavigationStack : View, Renderable {
                     return ComposeResult.ok
                 } in: {
                     var bottomBarModifier = Modifier.zIndex(Float(1.1))
+                    // Layout-phase slot shrink + downward offset: the bar rests at exactly its idle position
+                    // (window bottom) for the whole animation, fully covered by the IME, and the content
+                    // extends over the vacated slot with no recomposition per IME frame
+                    let bottomBarKeyboardInsets = windowKeyboardInsets()
+                    bottomBarModifier = bottomBarModifier.layout { measurable, constraints in
+                        let placeable = measurable.measure(constraints)
+                        let imeBottom = bottomBarKeyboardInsets.getBottom(density)
+                        let targetSlotHeight = max(0, placeable.height - imeBottom)
+                        let slotHeight = min(max(targetSlotHeight, constraints.minHeight), constraints.maxHeight)
+                        return layout(width: placeable.width, height: slotHeight) {
+                            placeable.place(x: 0, y: max(0, imeBottom - placeable.height))
+                        }
+                    }
+                    bottomBarModifier = bottomBarModifier
                         .onGloballyPositionedInWindow { bounds in
                             bottomBarTopPx.value = bounds.top
                             bottomBarHeightPx.value = bounds.bottom - bounds.top
@@ -585,9 +624,7 @@ public struct NavigationStack : View, Renderable {
                             bottomBarModifier = bottomBarModifier.background(bottomBarBackgroundBrush)
                         }
                     }
-                    // Pull the bottom bar below the keyboard
-                    let bottomPadding = with(density) { min(bottomBarHeightPx.value, Float(windowKeyboardInsets().getBottom(density))).toDp() }
-                    PaddingLayout(padding: EdgeInsets(top: 0.0, leading: 0.0, bottom: Double(-bottomPadding.value), trailing: 0.0), context: context.content()) { context in
+                    PaddingLayout(padding: EdgeInsets(top: 0.0, leading: 0.0, bottom: 0.0, trailing: 0.0), context: context.content()) { context in
                         let containerColor = showScrolledBackground ? bottomBarBackgroundColor : unscrolledBottomBarBackgroundColor
                         let usesBottomSystemBarInset = EnvironmentValues.shared._isEdgeToEdge == true && arguments.safeArea?.absoluteSystemBarEdges.contains(.bottom) == true
                         let windowInsets = usesBottomSystemBarInset ? BottomAppBarDefaults.windowInsets : WindowInsets(bottom: 0.dp)
@@ -621,10 +658,10 @@ public struct NavigationStack : View, Renderable {
                     .insetting(.top, to: effectiveTopBarBottomPx)
                     .insetting(.bottom, to: bottomBarTopPx.value)
                 // Inset manually for any edge where our container ignored the safe area, but we aren't showing a bar
-                let topPadding = effectiveTopBarBottomPx <= Float(0.0) && arguments.ignoresSafeAreaEdges.contains(.top) ? windowSafeDrawingInsets().asPaddingValues().calculateTopPadding() : 0.dp
+                let topPadding = effectiveTopBarBottomPx <= Float(0.0) && arguments.ignoresSafeAreaEdges.contains(.top) ? windowSafeTopInset() : 0.dp
                 var bottomPadding = 0.dp
                 if bottomBarTopPx.value <= Float(0.0) && arguments.ignoresSafeAreaEdges.contains(.bottom) {
-                    bottomPadding = max(0.dp, windowSafeDrawingInsets().asPaddingValues().calculateBottomPadding() - windowKeyboardInsets().asPaddingValues().calculateBottomPadding())
+                    bottomPadding = imeUncoveredBottomInset()
                 }
                 let contentModifier = Modifier.fillMaxWidth().weight(Float(1.0)).padding(top: topPadding, bottom: bottomPadding)
 
@@ -695,7 +732,7 @@ public struct NavigationStack : View, Renderable {
                 // arguments.ignoresSafeAreaEdges contains it, so content does not overlap the status bar or home
                 // indicator.
                 var contentModifier = Modifier.fillMaxSize()
-                let safeTopDp = windowSafeDrawingInsets().asPaddingValues().calculateTopPadding()
+                let safeTopDp = windowSafeTopInset()
                 let topBarBottomDp: Dp
                 if showsTopBar {
                     if isInlineTitleDisplayMode {
@@ -738,7 +775,7 @@ public struct NavigationStack : View, Renderable {
                 if bottomBarHeightPx.value > Float(0.0) {
                     bottomPadding = with(density) { bottomBarHeightPx.value.toDp() }
                 } else if arguments.ignoresSafeAreaEdges.contains(.bottom) {
-                    bottomPadding = max(0.dp, windowSafeDrawingInsets().asPaddingValues().calculateBottomPadding() - windowKeyboardInsets().asPaddingValues().calculateBottomPadding())
+                    bottomPadding = imeUncoveredBottomInset()
                 } else {
                     bottomPadding = 0.dp
                 }
@@ -1196,6 +1233,21 @@ private func mergeNavigationDestinationsWithLayoutHints(_ destinations: Navigati
     private func navigate(pushKey: SkipNavigationStackPushKey, route: String, destination: ((Any) -> any View)?, layoutHints: NavigationStackLayoutHints?, targetValue: Any, binding: Binding<Bool>? = nil) -> String? {
         // We see a top app bar glitch when the keyboard animates away after push, so manually dismiss it first
         keyboardController?.hide()
+        // SwiftUI stacks a second screen when the same value is pushed again (e.g. a double tap on a row), but back
+        // stack keys must be unique: entries' saveable state is keyed by them, and Compose throws "Key ... was used
+        // multiple times" when two live entries share one. Number repeated pushes (#2, #3, ...) like the static
+        // destinations' 99/0, 99/1, ... so a first push keeps its plain key and saved state.
+        var pushKey = pushKey
+        var route = route
+        if navBackStack.contains(pushKey) {
+            let baseIdentifier = pushKey.identifier
+            var occurrence = 2
+            repeat {
+                pushKey = SkipNavigationStackPushKey(destinationIndex: pushKey.destinationIndex, identifier: baseIdentifier + "#" + String(describing: occurrence))
+                occurrence += 1
+            } while navBackStack.contains(pushKey)
+            route = Self.route(for: pushKey.destinationIndex, valueString: pushKey.identifier)
+        }
         navBackStack.add(pushKey)
         let entryId = stableEntryId(forKey: pushKey)
         var state = backStackState[entryId]

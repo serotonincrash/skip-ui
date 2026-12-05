@@ -160,7 +160,7 @@ private func flexibleLayoutFloat(_ value: CGFloat?) -> Float? {
 ///     passed to the given closure.
 /// - Parameter bottomAdjacencyTolerancePx: Distance from the bottom safe boundary still considered adjacent.
 /// - Parameter logTag: When non-empty, emits Android ``Log`` lines with tag `SkipUI.ISAL.<logTag>` (e.g. filter logcat `SkipUI.ISAL.List`).
-@Composable func IgnoresSafeAreaLayout(expandInto: Edge.Set, checkEdges: Edge.Set = [], modifier: Modifier = Modifier, bottomAdjacencyTolerancePx: Float = Float(0.1), logTag: String = "", target: @Composable (IntRect, Edge.Set) -> Void) {
+@Composable func IgnoresSafeAreaLayout(expandInto: Edge.Set, checkEdges: Edge.Set = [], modifier: Modifier = Modifier, bottomAdjacencyTolerancePx: Float = adjacencyTolerancePx, logTag: String = "", target: @Composable (IntRect, Edge.Set) -> Void) {
     guard let safeArea = EnvironmentValues.shared._safeArea else {
         if !logTag.isEmpty {
             Log.d("SkipUI.ISAL.\(logTag)", "no SafeArea in environment; skipping expansion")
@@ -248,7 +248,7 @@ private func flexibleLayoutFloat(_ value: CGFloat?) -> Float? {
             edgesState.value = newEdges
         }, content: {
             let expansion = IntRect(top: expansionTop, left: expansionLeft, bottom: expansionBottom, right: expansionRight)
-            target(expansion, edges.intersection(checkEdges))
+            IgnoresSafeAreaTarget(expansion: expansion, edgesRawValue: edges.intersection(checkEdges).rawValue, target: target)
         }) { measurables, constraints in
             guard !measurables.isEmpty() else {
                 return layout(width: 0, height: 0) {}
@@ -273,26 +273,41 @@ private func flexibleLayoutFloat(_ value: CGFloat?) -> Float? {
     }
 }
 
-private func adjacentSafeAreaEdges(bounds: Rect, safeArea: SafeArea, isRTL: Bool, checkEdges: Edge.Set, bottomTolerancePx: Float = Float(0.1)) -> Edge.Set {
+/// Calls an ``IgnoresSafeAreaLayout`` target only when its output changes.
+///
+/// The layout reads the safe area, so any safe area change (a collapsing navigation bar coming to rest, the keyboard
+/// covering a tab bar) re-runs it. Invoking the target inline there re-runs it too, because a freshly built `Edge.Set`
+/// is neither stable nor identical, and a lazy container's target then recomposes every visible item. Passing the
+/// edges as their raw value lets Compose skip the target when expansion and edges are unchanged.
+@Composable private func IgnoresSafeAreaTarget(expansion: IntRect, edgesRawValue: Int, target: @Composable (IntRect, Edge.Set) -> Void) {
+    target(expansion, Edge.Set(rawValue: edgesRawValue))
+}
+
+/// How far from a safe area boundary a layout still counts as adjacent. A whole pixel, not less: the safe area reaches
+/// content a frame after the layout moves, so pixel rounding as a sheet comes to rest (469 vs 470) would otherwise flip
+/// adjacency off and on again, and every flip re-renders the content (each visible row of a List).
+private let adjacencyTolerancePx = Float(1.0)
+
+private func adjacentSafeAreaEdges(bounds: Rect, safeArea: SafeArea, isRTL: Bool, checkEdges: Edge.Set, bottomTolerancePx: Float = adjacencyTolerancePx) -> Edge.Set {
     var edges: Edge.Set = []
-    if checkEdges.contains(Edge.Set.top), bounds.top <= safeArea.safeBoundsPx.top + 0.1 {
+    if checkEdges.contains(Edge.Set.top), bounds.top <= safeArea.safeBoundsPx.top + adjacencyTolerancePx {
         edges.insert(Edge.Set.top)
     }
     if checkEdges.contains(Edge.Set.bottom), bounds.bottom >= safeArea.safeBoundsPx.bottom - bottomTolerancePx {
         edges.insert(Edge.Set.bottom)
     }
     if isRTL {
-        if checkEdges.contains(Edge.Set.leading), bounds.right >= safeArea.safeBoundsPx.right - 0.1 {
+        if checkEdges.contains(Edge.Set.leading), bounds.right >= safeArea.safeBoundsPx.right - adjacencyTolerancePx {
             edges.insert(Edge.Set.leading)
         }
-        if checkEdges.contains(Edge.Set.trailing), bounds.left <= safeArea.safeBoundsPx.left + 0.1 {
+        if checkEdges.contains(Edge.Set.trailing), bounds.left <= safeArea.safeBoundsPx.left + adjacencyTolerancePx {
             edges.insert(Edge.Set.trailing)
         }
     } else {
-        if checkEdges.contains(Edge.Set.leading), bounds.left <= safeArea.safeBoundsPx.left + 0.1 {
+        if checkEdges.contains(Edge.Set.leading), bounds.left <= safeArea.safeBoundsPx.left + adjacencyTolerancePx {
             edges.insert(Edge.Set.leading)
         }
-        if checkEdges.contains(Edge.Set.trailing), bounds.right >= safeArea.safeBoundsPx.right - 0.1 {
+        if checkEdges.contains(Edge.Set.trailing), bounds.right >= safeArea.safeBoundsPx.right - adjacencyTolerancePx {
             edges.insert(Edge.Set.trailing)
         }
     }

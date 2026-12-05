@@ -5,6 +5,9 @@ import Foundation
 #if SKIP
 import SkipModel
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -54,6 +57,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -69,9 +73,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -317,11 +325,38 @@ public struct TabView : View, Renderable {
                                 return
                             }
                             var tabBarModifier = (layoutType == NavigationSuiteType.NavigationBar ? Modifier.fillMaxWidth() : Modifier.fillMaxHeight().wrapContentWidth())
-                                .onGloballyPositionedInWindow { bounds in
+                            let tabBarKeyboardInsets = windowKeyboardInsets()
+                            if layoutType == NavigationSuiteType.NavigationBar {
+                                // Layout-phase slot shrink + downward offset: the bar rests at exactly its idle
+                                // position (window bottom) for the whole animation, fully covered by the IME, and
+                                // the content extends over the vacated slot with no recomposition per IME frame
+                                tabBarModifier = tabBarModifier.layout { measurable, constraints in
+                                    let placeable = measurable.measure(constraints)
+                                    let imeBottom = tabBarKeyboardInsets.getBottom(density)
+                                    let targetSlotHeight = max(0, placeable.height - imeBottom)
+                                    let slotHeight = min(max(targetSlotHeight, constraints.minHeight), constraints.maxHeight)
+                                    return layout(width: placeable.width, height: slotHeight) {
+                                        placeable.place(x: 0, y: max(0, imeBottom - placeable.height))
+                                    }
+                                }
+                            }
+                            tabBarModifier = tabBarModifier
+                                .onGloballyPositioned { coordinates in
+                                    let bounds = coordinates.boundsInWindow()
+                                    guard bounds != Rect.Zero else {
+                                        return
+                                    }
                                     let lt = layoutTypeState.value
                                     if lt == NavigationSuiteType.NavigationBar {
                                         bottomBarTopPx.value = bounds.top
-                                        bottomBarHeightPx.value = bounds.bottom - bounds.top
+                                        // Record the bar's resting height only while no keyboard is up. During an
+                                        // IME animation the bar's window bounds are clipped as it is pushed below
+                                        // the content, and its own bottom inset padding shrinks as the keyboard
+                                        // consumes the system bar inset; a height tracking either changes the tab
+                                        // content's safe area, and recomposes all of it, on every IME frame
+                                        if tabBarKeyboardInsets.getBottom(density) == 0 {
+                                            bottomBarHeightPx.value = Float(coordinates.size.height)
+                                        }
                                         tabNavLeadingEndPx.value = Float(0.0)
                                     } else if lt == NavigationSuiteType.NavigationRail {
                                         bottomBarTopPx.value = Float(0.0)
@@ -387,15 +422,11 @@ public struct TabView : View, Renderable {
                                 }
 
                                 let currentRoute = String(describing: selectedTabIndex.value) // Note: forces recompose of this context on tab navigation
-                                let bottomPadding: Dp
-                                if layoutType == NavigationSuiteType.NavigationBar {
-                                    bottomPadding = with(density) { min(bottomBarHeightPx.value, Float(windowKeyboardInsets().getBottom(density))).toDp() }
-                                } else {
-                                    bottomPadding = 0.dp
-                                }
-                                PaddingLayout(padding: EdgeInsets(top: 0.0, leading: 0.0, bottom: Double(-bottomPadding.value), trailing: 0.0), context: context.content()) { context in
+                                PaddingLayout(padding: EdgeInsets(top: 0.0, leading: 0.0, bottom: 0.0, trailing: 0.0), context: context.content()) { context in
                                     let tabsState = rememberUpdatedState(tabs)
-                                    let containerColor = showScrolledBackground ? tabBarBackgroundColor : unscrolledTabBarBackgroundColor
+                                    // Fade between the scroll-edge and scrolled backgrounds like iOS, rather than switching
+                                    // instantly when the content under the bar starts or stops scrolling (or the tab changes)
+                                    let containerColor = animateColorAsState(targetValue: showScrolledBackground ? tabBarBackgroundColor : unscrolledTabBarBackgroundColor, animationSpec: tween(durationMillis: 250)).value
                                     let onItemClick: (Int) -> Void = { tabIndex in
                                         let route = String(describing: tabIndex)
                                         if let selection, let tagValue = tagValue(route: route, in: tabRenderables) {
@@ -498,15 +529,53 @@ public struct TabView : View, Renderable {
                                 let tabKey = key as! SkipTabViewRouteKey
                                 return NavEntry(tabKey, content: { key in
                                     let tabIndex = (key as! SkipTabViewRouteKey).index
-                                    // Inset manually where our container ignored the safe area, but we aren't showing a bar
-                                    let topPadding = ignoresSafeAreaEdges.contains(.top) ? windowSafeDrawingInsets().asPaddingValues().calculateTopPadding() : 0.dp
+                                    // These reads change on IME animation frames; deriving them keeps the
+                                    // animation frames from recomposing this scope when values are unchanged
+                                    let entryDensity = LocalDensity.current
+                                    let entrySafeDrawingInsets = windowSafeDrawingInsets()
+                                    let entryKeyboardInsets = windowKeyboardInsets()
+                                    let topPadding: Dp
+                                    if ignoresSafeAreaEdges.contains(.top) {
+                                        let topPaddingPx = remember(entryDensity) { derivedStateOf {
+                                            entrySafeDrawingInsets.getTop(entryDensity)
+                                        } }.value
+                                        topPadding = with(entryDensity) { Float(topPaddingPx).toDp() }
+                                    } else {
+                                        topPadding = 0.dp
+                                    }
+                                    // The bar's measured window position rides the keyboard animation once the
+                                    // keyboard covers it (the whole scaffold shifts up with the root ime padding),
+                                    // so deriving the bar-presence check keeps these IME frames from recomposing
+                                    let hasTabBar = remember { derivedStateOf { bottomBarTopPx.value > Float(0.0) } }.value
                                     var bottomPadding = 0.dp
-                                    if bottomBarTopPx.value <= Float(0.0) && ignoresSafeAreaEdges.contains(.bottom) {
-                                        bottomPadding = max(0.dp, windowSafeDrawingInsets().asPaddingValues().calculateBottomPadding() - windowKeyboardInsets().asPaddingValues().calculateBottomPadding())
+                                    if !hasTabBar && ignoresSafeAreaEdges.contains(.bottom) {
+                                        bottomPadding = imeUncoveredBottomInset()
                                     }
                                     let contentModifier = Modifier.fillMaxSize().padding(top: topPadding, bottom: bottomPadding)
                                     let tabViewSafeArea = tabViewSafeAreaState.value
-                                    var contentSafeArea = tabViewSafeArea?.insetting(Edge.bottom, to: bottomBarTopPx.value)
+                                    var contentSafeArea: SafeArea?
+                                    if let tabViewSafeArea {
+                                        // The bar's measured position wobbles every IME frame once the keyboard
+                                        // partially covers it, so derive from its constant height instead; once
+                                        // the keyboard covers the bar, drop it from the safe area like iOS
+                                        contentSafeArea = remember(tabViewSafeArea, entryDensity) { derivedStateOf {
+                                            let barTop = bottomBarTopPx.value
+                                            guard barTop > Float(0.0) else {
+                                                return tabViewSafeArea
+                                            }
+                                            if entryKeyboardInsets.getBottom(entryDensity) >= bottomBarHeightPx.value {
+                                                return tabViewSafeArea
+                                            }
+                                            // Construct the inset safe area directly: `SafeArea.insetting` is
+                                            // @Composable and cannot be called inside the derived calculation
+                                            var systemBarEdges = tabViewSafeArea.absoluteSystemBarEdges
+                                            systemBarEdges.remove(Edge.Set.bottom)
+                                            let safeBounds = tabViewSafeArea.safeBoundsPx
+                                            return SafeArea(presentation: tabViewSafeArea.presentationBoundsPx, safe: Rect(left: safeBounds.left, top: safeBounds.top, right: safeBounds.right, bottom: tabViewSafeArea.presentationBoundsPx.bottom - bottomBarHeightPx.value), absoluteSystemBars: systemBarEdges)
+                                        } }.value
+                                    } else {
+                                        contentSafeArea = nil
+                                    }
                                     if tabNavLeadingEndPx.value > Float(0.0) {
                                         contentSafeArea = contentSafeArea?.insetting(Edge.leading, to: tabNavLeadingEndPx.value)
                                     }
@@ -542,6 +611,11 @@ public struct TabView : View, Renderable {
                                 }
                                 tabIndex += 1
                             }
+                            if EnvironmentValues.shared._tabViewTransitions == nil {
+                                RenderRetainedTabs(entrySlots: decoratedEntrySlots, selectedTabIndex: selectedTabIndex.value)
+                                return
+                            }
+                            // Custom transitions animate through NavDisplay, which disposes tabs that are switched away from
                             let activeEntries = decoratedEntrySlots[selectedTabIndex.value]!
                             let defaults = NavDisplayTransitionOptions.tabViewDefaults
                             let transitions = EnvironmentValues.shared._tabViewTransitions?(defaults) ?? defaults
@@ -570,6 +644,56 @@ public struct TabView : View, Renderable {
         }
     }
 
+    /// Renders every visited tab, keeping hidden tabs composed and crossfading to the selected one.
+    ///
+    /// Like iOS, switching tabs keeps each tab's content alive instead of disposing it and rebuilding it on return,
+    /// which for a large tab was a ~300ms hitch on every switch. Hidden tabs are marked not visible in the
+    /// environment, so `onAppear`, `onDisappear` and `task` still fire on tab switches, and once faded out they are
+    /// not placed, so they neither draw nor receive input. The crossfade matches NavDisplay's default tab transition.
+    @Composable private func RenderRetainedTabs(entrySlots: kotlin.Array<kotlin.collections.List<NavEntry<NavKey>>?>, selectedTabIndex: Int) {
+        let visitedTabs = remember { mutableListOf<Int>() }
+        // The tab shown when the TabView first appears starts opaque; tabs visited later fade in
+        let isFirstTab = visitedTabs.isEmpty()
+        if !visitedTabs.contains(selectedTabIndex) {
+            visitedTabs.add(selectedTabIndex)
+        }
+        let isParentVisible = EnvironmentValues.shared._isContentVisible
+        Box(modifier: Modifier.fillMaxSize()) {
+            for tabIndex in visitedTabs {
+                key(tabIndex) {
+                    let isSelected = tabIndex == selectedTabIndex
+                    let fade = remember { Animatable(isFirstTab ? Float(1.0) : Float(0.0)) }
+                    LaunchedEffect(isSelected) {
+                        fade.animateTo(isSelected ? Float(1.0) : Float(0.0), animationSpec: tween(durationMillis: 700))
+                    }
+                    var modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(isSelected ? Float(1.0) : Float(0.0))
+                        .graphicsLayer { alpha = fade.value }
+                        .layout { measurable, constraints in
+                            let placeable = measurable.measure(constraints)
+                            return layout(width: placeable.width, height: placeable.height) {
+                                if isSelected || fade.value > Float(0.0) {
+                                    placeable.place(x: 0, y: 0)
+                                }
+                            }
+                        }
+                    if !isSelected {
+                        modifier = modifier.clearAndSetSemantics {}
+                    }
+                    Box(modifier: modifier) {
+                        EnvironmentValues.shared.setValues {
+                            $0.set_isContentVisible(isParentVisible && isSelected)
+                            return ComposeResult.ok
+                        } in: {
+                            entrySlots[tabIndex]?.lastOrNull()?.Content()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @Composable private func RenderEntry(with arguments: TabEntryArguments, context: ComposeContext) {
         // WARNING: This function is a potential recomposition hotspot. It should not need to be called
         // multiple times for the same tab on tab change. Test after modifications
@@ -580,11 +704,20 @@ public struct TabView : View, Renderable {
                 }
                 return ComposeResult.ok
             } in: {
-                let renderables = EvaluateContent(context: context)
-                if renderables.size > arguments.tabIndex {
-                    renderables[arguments.tabIndex].Render(context: context)
-                }
+                RenderTabContent(tabIndex: arguments.tabIndex, context: context)
             }
+        }
+    }
+
+    /// Evaluates and renders one tab's content.
+    ///
+    /// Separate from `RenderEntry`, with only the tab index and context as arguments, so that a change to the
+    /// tab's safe area alone (e.g. the keyboard covering the tab bar) reaches safe area readers through the
+    /// environment without re-evaluating the tab's content, which for a bridged view re-runs its whole body.
+    @Composable private func RenderTabContent(tabIndex: Int, context: ComposeContext) {
+        let renderables = EvaluateContent(context: context)
+        if renderables.size > tabIndex {
+            renderables[tabIndex].Render(context: context)
         }
     }
 

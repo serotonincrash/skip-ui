@@ -114,6 +114,7 @@ public struct VStack : View, Renderable {
                         }
                         EnvironmentValues.shared.setValues {
                             $0.set_flexibleHeightModifier(flexibleHeightModifier)
+                            $0.set_flexibleHeightModifierLazy(nil)
                             return ComposeResult.ok
                         } in: {
                             var lastWasText: Bool? = nil
@@ -135,6 +136,7 @@ public struct VStack : View, Renderable {
                         }
                         EnvironmentValues.shared.setValues {
                             $0.set_flexibleHeightModifier(flexibleHeightModifier)
+                            $0.set_flexibleHeightModifierLazy({ ideal, min, maxProvider in flexibleColumnModifierLazy(ideal, min, maxProvider) })
                             return ComposeResult.ok
                         } in: {
                             var lastWasText: Bool? = nil
@@ -192,6 +194,7 @@ public struct VStack : View, Renderable {
                     }
                     EnvironmentValues.shared.setValues {
                         $0.set_flexibleHeightModifier(flexibleHeightModifier)
+                        $0.set_flexibleHeightModifierLazy(nil)
                         return ComposeResult.ok
                     } in: {
                         var lastWasText: Bool? = nil
@@ -218,6 +221,7 @@ public struct VStack : View, Renderable {
                     }
                     EnvironmentValues.shared.setValues {
                         $0.set_flexibleHeightModifier(flexibleHeightModifier)
+                        $0.set_flexibleHeightModifierLazy({ ideal, min, maxProvider in flexibleColumnModifierLazy(ideal, min, maxProvider) })
                         return ComposeResult.ok
                     } in: {
                         var lastWasText: Bool? = nil
