@@ -1,5 +1,4 @@
 // Copyright 2023–2026 Skip
-// SPDX-License-Identifier: MPL-2.0
 #if !SKIP_BRIDGE
 import Foundation
 #if canImport(Observation)
@@ -23,6 +22,7 @@ import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.currentComposer
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
@@ -313,6 +313,8 @@ extension EnvironmentValues {
             return EnvironmentSupport(builtinValue: horizontalSizeClass?.rawValue)
         case "isEnabled":
             return EnvironmentSupport(builtinValue: isEnabled)
+        case "isPresented":
+            return EnvironmentSupport(builtinValue: isPresented)
         case "isSearching":
             return EnvironmentSupport(builtinValue: isSearching)
         case "layoutDirection":
@@ -374,6 +376,8 @@ extension EnvironmentValues {
         case "isEnabled":
             setisEnabled(value as? Bool != false)
             return true
+        case "isPresented":
+            return false
         case "isSearching":
             return false
         case "horizontalSizeClass":
@@ -459,6 +463,14 @@ extension EnvironmentValues {
     public var isEnabled: Bool {
         get { builtinValue(key: "isEnabled", defaultValue: { true }) as! Bool }
         set { setBuiltinValue(key: "isEnabled", value: newValue, defaultValue: { true }) }
+    }
+
+
+    /// Whether the view is in a presented sheet, full screen cover, or pushed navigation destination.
+    ///
+    /// This becomes `false` as soon as the presentation is dismissed, while the view is still animating out.
+    public var isPresented: Bool {
+        return _isPresented?.value == true
     }
 
     public var isSearching: Bool {
@@ -633,7 +645,6 @@ extension EnvironmentValues {
     var isFocused: Bool
     var isHoverEffectEnabled: Bool
     var isLuminanceReduced: Bool
-    var isPresented: Bool
     var isSceneCaptured: Bool
     var supportsMultipleWindows: Bool
 
@@ -759,6 +770,12 @@ extension EnvironmentValues {
     var _isHitTestingEnabled: Bool {
         get { builtinValue(key: "_isHitTestingEnabled", defaultValue: { true }) as! Bool }
         set { setBuiltinValue(key: "_isHitTestingEnabled", value: newValue, defaultValue: { true }) }
+    }
+
+    /// Presentation state of the enclosing presentation, read through ``isPresented``.
+    var _isPresented: androidx.compose.runtime.State<Bool>? {
+        get { builtinValue(key: "_isPresented", defaultValue: { nil }) as! androidx.compose.runtime.State<Bool>? }
+        set { setBuiltinValue(key: "_isPresented", value: newValue, defaultValue: { nil }) }
     }
 
     var _isSearching: MutableState<Bool>? {
@@ -982,6 +999,17 @@ extension EnvironmentValues {
     var _scrollTargetBehavior: ScrollTargetBehavior? {
         get { builtinValue(key: "_scrollTargetBehavior", defaultValue: { nil }) as! ScrollTargetBehavior? }
         set { setBuiltinValue(key: "_scrollTargetBehavior", value: newValue, defaultValue: { nil }) }
+    }
+
+    var _scrollPosition: Binding<ScrollPosition>? {
+        get { builtinValue(key: "_scrollPosition", defaultValue: { nil }) as! Binding<ScrollPosition>? }
+        set { setBuiltinValue(key: "_scrollPosition", value: newValue, defaultValue: { nil }) }
+    }
+
+    /// Records a laid out view with an ID as a target of the enclosing `ScrollView`'s programmatic scrolling.
+    var _registerScrollTarget: ((Any, LayoutCoordinates) -> Void)? {
+        get { builtinValue(key: "_registerScrollTarget", defaultValue: { nil }) as! ((Any, LayoutCoordinates) -> Void)? }
+        set { setBuiltinValue(key: "_registerScrollTarget", value: newValue, defaultValue: { nil }) }
     }
 
     /// While `_scrollAxes` contains the effective scroll directions, this property contains the nominal directions
