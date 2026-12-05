@@ -1,5 +1,4 @@
 // Copyright 2023–2026 Skip
-// SPDX-License-Identifier: MPL-2.0
 #if !SKIP_BRIDGE
 import Foundation
 #if SKIP
@@ -66,11 +65,15 @@ public struct Text: View, Renderable, Equatable {
     }
 
     public init(_ attributedContent: AttributedString) {
+        #if SKIP
+        self.init(attributedRuns: AttributedTextRun.runs(from: attributedContent))
+        #else
         textView = _Text(attributedString: attributedContent)
         modifiedView = textView
+        #endif
     }
 
-    /// Render attributed segments produced by native Swift without reparsing their text.
+    /// Render attributed segments without reparsing their text.
     // SKIP @bridge
     public init(attributedRuns: [AttributedTextRun]) {
         let runs = attributedRuns.map { run in
@@ -197,10 +200,12 @@ public struct Text: View, Renderable, Equatable {
         if let environmentFont = EnvironmentValues.shared.font {
             font = environmentFont
         } else if let sectionHeaderStyle = EnvironmentValues.shared._listSectionHeaderStyle {
-            font = Font.callout
             if sectionHeaderStyle == .plain {
-                font = font.bold()
+                font = Font.callout.bold()
+            } else if sectionHeaderStyle == .sidebar {
+                font = Font.headline
             } else {
+                font = Font.callout
                 isUppercased = true
             }
         } else if let sectionFooterStyle = EnvironmentValues.shared._listSectionFooterStyle, sectionFooterStyle != .plain {
@@ -228,8 +233,9 @@ public struct Text: View, Renderable, Equatable {
             } else {
                 textBrush = foregroundStyle.asBrush(opacity: 1.0, animationContext: context)
             }
-        } else if EnvironmentValues.shared._listSectionHeaderStyle != nil {
-            textColor = Color.secondary.colorImpl()
+        } else if let sectionHeaderStyle = EnvironmentValues.shared._listSectionHeaderStyle {
+            // Sidebar headers read as titles of their collapsible sections
+            textColor = sectionHeaderStyle == .sidebar ? Color.primary.colorImpl() : Color.secondary.colorImpl()
         } else if let sectionFooterStyle = EnvironmentValues.shared._listSectionFooterStyle, sectionFooterStyle != .plain {
             textColor = Color.secondary.colorImpl()
         } else {

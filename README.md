@@ -1327,6 +1327,7 @@ Support levels:
               <summary><code>Text</code> (<a href="https://skip.dev/docs/components/text/">example</a>)</summary>
               <ul>
                   <li><code>Text(...) + Text(...)</code> is not supported</li>
+                  <li>Editable <code>Text(AttributedString)</code> supports fonts, foreground colors, links, single solid underlines and strikethroughs, baseline offsets, and inline Markdown intents. See <a href="#editable-attributed-text">Editable attributed text</a>.</li>
                   <li>For formatters, only <code>Text.DateStyle.date</code> and <code>Text.DateStyle.time</code> are supported</li>
               </ul>
           </details>      
@@ -1841,6 +1842,10 @@ Support levels:
     </tr>
     <tr>
       <td>✅</td>
+      <td><code>.listRowInsets</code></td>
+    </tr>
+    <tr>
+      <td>✅</td>
       <td><code>.listRowSeparator</code></td>
     </tr>
     <tr>
@@ -2082,6 +2087,30 @@ Support levels:
        </td>
     </tr>
     <tr>
+      <td>🟢</td>
+      <td>
+          <details>
+              <summary><code>.safeAreaInset</code></summary>
+              <ul>
+                  <li>The inset insets the safe area, so <code>.ignoresSafeArea</code> extends beneath it and <code>GeometryReader</code> includes it in <code>safeAreaInsets</code>.</li>
+                  <li>A <code>List</code> or <code>ScrollView</code> that reaches the inset, including inside a <code>NavigationStack</code> or stack, scrolls beneath it. App chrome such as a tab bar or bottom toolbar does not.</li>
+              </ul>
+          </details>
+       </td>
+    </tr>
+    <tr>
+      <td>🟢</td>
+      <td>
+          <details>
+              <summary><code>.safeAreaPadding</code></summary>
+              <ul>
+                  <li>The padding insets the safe area, so <code>.ignoresSafeArea</code> extends beneath it and <code>GeometryReader</code> includes it in <code>safeAreaInsets</code>.</li>
+                  <li>A <code>List</code> or <code>ScrollView</code> that reaches the padding, including inside a <code>NavigationStack</code> or stack, scrolls beneath it. App chrome such as a tab bar or bottom toolbar does not.</li>
+              </ul>
+          </details>
+       </td>
+    </tr>
+    <tr>
       <td>✅</td>
       <td><code>.saturation</code></td>
     </tr>
@@ -2172,15 +2201,13 @@ Support levels:
        </td>
     </tr>
     <tr>
-      <td>🟠</td>
+      <td>🟢</td>
       <td>
           <details>
               <summary><code>.scrollPosition</code></summary>
               <ul>
-                <li>Only <code>scrollPosition(id: Binding&lt;(some Hashable)?>)</code> is supported</li>
-                <li>Only works with lazy containers: <code>LazyHStack</code>, <code>LazyVStack</code>, <code>LazyHGrid</code>, <code>LazyVGrid</code>, and <code>List</code></li>
-                <li>The <code>anchor</code> parameter is not supported</li>
-                <li><code>scrollPosition(_ position: Binding&lt;ScrollPosition>, anchor: UnitPoint? = nil)</code> is not supported</li>
+                <li><code>scrollPosition(id:anchor:)</code> and <code>scrollPosition(_ position: Binding&lt;ScrollPosition>, anchor:)</code></li>
+                <li>Works with <code>ScrollView</code>, <code>List</code>, <code>LazyHStack</code>, <code>LazyVStack</code>, <code>LazyHGrid</code>, and <code>LazyVGrid</code></li>
                 <li>See <a href="#scrolling">Scrolling</a></li>
               </ul>
           </details>
@@ -3219,6 +3246,24 @@ The closure receives the modified view's measured width and height in points. `V
 
 Rows without explicit guides retain their existing separator insets. These guides only position separators; they do not change row content placement or separator visibility. Other alignment guides, custom `AlignmentID`s, baseline guides, and explicit-guide subscripts are not currently supported.
 
+#### Collapsible Sections
+
+In a `.sidebar` list, section headers show a chevron, and tapping one collapses and expands its section. Sections without a header do not collapse. To control a section's expansion yourself, use `Section(isExpanded:)`. As on iOS, its header toggles the binding only in a `.sidebar` list; in other styles, the binding alone shows and hides the section:
+
+```swift
+@State var isExpanded = true
+
+List {
+    Section("Favorites", isExpanded: $isExpanded) {
+        Text("Row 1")
+        Text("Row 2")
+    }
+}
+.listStyle(.sidebar)
+```
+
+Collapsed sections hide their rows and footer. Changes animate only inside `withAnimation`, which tapping a header uses.
+
 #### List Limitations
 
 - Compose requires that every `id` value in a `List` is unique. This applies even if your list consists of multiple `Sections` or uses multiple `ForEach` components to define its content.
@@ -3506,9 +3551,9 @@ With these updates in place, your app should extend below the system bars. If yo
 `ScrollView` generally works just as on iOS, but is subject to several limitations on its content. While you must be aware of these limitations, they should not prove too difficult to work with in practice:
 
 - The `UnitRect` parameter to `ScrollView` and `ScrollViewProxy` is ignored.
-- `ScrollViewProxy` works only for `List` and lazy containers: `LazyHStack`, `LazyVStack`, `LazyHGrid`, and `LazyVGrid`.
-- `.scrollPosition(id:)` works only for lazy containers (`List`, `LazyHStack`, `LazyVStack`, `LazyHGrid`, `LazyVGrid`). The `anchor` parameter is not supported.
-- `.scrollPosition(_ position: Binding<ScrollPosition>, anchor: UnitPoint? = nil)` is not supported.
+- `ScrollViewProxy` and `.scrollPosition` scroll to views identified by `ForEach` or `.id` in a `ScrollView`, and to `ForEach` items in `List` and lazy containers.
+- As on iOS, the user's scrolling writes the ID of the view at the position's anchor (the top leading corner by default) back to the `.scrollPosition` binding.
+- In `List` and lazy containers, scrolling to an offset or an item that isn't laid out yet estimates the size of unmeasured items from the visible ones.
 - If you place a lazy container in a `ScrollView`, it must be the **only** content of that `ScrollView`.
 - The content of any `ScrollView` with the `.scrollTargetBehavior` modifier applied must be a single lazy container with the `.scrollTargetLayout` modifier applied, as in the following example:
 
@@ -3721,7 +3766,47 @@ Still other modifiers don't affect rendering at all, but perform side effects or
 
 Like other SwiftUI components, modifiers use `#if SKIP ... #else ...` to stub the Swift implementation and keep SkipUI buildable in Xcode.
 
-## License
+## Editable attributed text
 
-This software is licensed under the 
-[Mozilla Public License 2.0](https://www.mozilla.org/MPL/).
+With the matching SkipFoundation editable-attributed-string support, Lite code
+can use the same range-editing syntax as SwiftUI:
+
+```swift
+var text = AttributedString("Hello world")
+if let range = text.range(of: "world") {
+    text[range].font = .headline
+    text[range].foregroundColor = .orange
+    text[range].underlineStyle = .single
+}
+Text(text)
+```
+
+The same properties are available on `AttributeContainer` and readable on runs.
+`Text` snapshots the current attributes into the shared run renderer, including
+edits made after Markdown parsing. Fonts, foreground colors, links, baseline
+offsets, and the supported inline presentation intents are rendered. Underline
+and strikethrough values currently render as single solid lines; their pattern
+and color options are not rendered.
+
+Case-insensitive search ranges can be highlighted using the same API on both platforms:
+
+```swift
+var text = AttributedString("Search highlighting in Skip")
+if let range = text.range(of: "skip", options: .caseInsensitive) {
+    text[range].foregroundColor = .accentColor
+}
+Text(text)
+```
+
+SkipFoundation performs the search using Android ICU and returns a range in the
+original text. See its README for supported search options and platform differences.
+
+Infer ranges from `range(of:)` or `runs`. Lite does not implement generic attribute
+scopes or explicit `Range<AttributedString.Index>` slicing. See SkipFoundation's
+editable attributed strings documentation for the supported subset.
+
+This requires SkipFoundation 1.4.9 or later for editable attributed strings and
+ICU search, merged in
+[SkipFoundation PR #143](https://github.com/skiptools/skip-foundation/pull/143).
+The package declares this minimum release requirement. No fork or local dependency
+is required.

@@ -1,5 +1,4 @@
 // Copyright 2023–2026 Skip
-// SPDX-License-Identifier: MPL-2.0
 #if !SKIP_BRIDGE
 #if SKIP
 import androidx.compose.foundation.gestures.FlingBehavior
@@ -18,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 #elseif canImport(CoreGraphics)
@@ -78,24 +78,13 @@ public struct LazyVStack : View, Renderable {
                         listState.animateScrollToItem(0)
                     }
                 })
-                let scrollToID = ScrollToIDAction(key: listState) { id in
-                    if let itemIndex = itemCollector.value.index(for: id) {
-                        coroutineScope.launch {
-                            if Animation.isInWithAnimation {
-                                listState.animateScrollToItem(itemIndex)
-                            } else {
-                                listState.scrollToItem(itemIndex)
-                            }
-                        }
-                    }
-                }
-                PreferenceValues.shared.contribute(context: context, key: ScrollToIDPreferenceKey.self, value: scrollToID)
-
-                // Observe scroll position changes and contribute them via preferences
-                ContributeScrollPosition(context: context, scrollState: listState, itemCollector: itemCollector.value) { listState.firstVisibleItemIndex }
+                let density = LocalDensity.current.density
+                let driver = remember(listState) { LazyScrollDriver(list: listState, items: itemCollector, density: density) }
+                ScrollDriverEffects(driver, position: EnvironmentValues.shared._scrollPosition, context: context)
 
                 EnvironmentValues.shared.setValues {
                     $0.set_scrollTargetBehavior(nil)
+                    $0.clearScrollContainerValues()
                     return ComposeResult.ok
                 } in: {
                     // Combine contentPadding with contentMargins additively
@@ -137,7 +126,7 @@ public struct LazyVStack : View, Renderable {
                                     factory(objectsBinding, index, scopedContext).Render(context: scopedContext)
                                 }
                             },
-                            sectionHeader: { content, _ in
+                            sectionHeader: { content, _, _ in
                                 for renderable in content {
                                     item {
                                         renderable.Render(context: context.content(scope: self))
